@@ -871,6 +871,15 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
 
   /** Percepciones del proveedor: se tildan las que trajo la factura. */
   const [percepciones, setPercepciones] = useState([]);
+  /* Las percepciones que leyó la IA (28/11/2026): la lectura puede llegar ANTES que la
+   * ficha del proveedor, y tildar sobre una lista vacía no tildaba nada (La Serenísima
+   * quedó con «cargado $0»). Se guardan acá y se tildan también cuando llega la ficha. */
+  const percLeidas = useRef(null);
+  const tildarDelPapel = (lista) => {
+    if (!percLeidas.current?.length) return lista;
+    const { pares } = emparejarPercepciones(lista, percLeidas.current);
+    return lista.map((p, i) => (pares.has(i) ? { ...p, aplicar: true, importeManual: pares.get(i).importe } : p));
+  };
   useEffect(() => {
     let vivo = true;
     const pid = parseInt(provId, 10);
@@ -878,9 +887,9 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     store.percepcionesProveedor(pid)
       .then((r) => {
         if (!vivo) return;
-        setPercepciones((r ?? [])
+        setPercepciones(tildarDelPapel((r ?? [])
           .filter((x) => x.activa !== false)
-          .map((x) => ({ ...x, aplicar: false, importeManual: null })));
+          .map((x) => ({ ...x, aplicar: false, importeManual: null }))));
       })
       .catch(() => { if (vivo) setPercepciones([]); });
     return () => { vivo = false; };
@@ -1015,10 +1024,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     if (d.pie?.percepciones?.length) {
       // Tildar las de la ficha del proveedor que el papel trajo (`emparejarPercepciones`:
       // por nombre o por impuesto, nunca por la alícuota sola). El importe del papel manda.
-      setPercepciones((prev) => {
-        const { pares } = emparejarPercepciones(prev, d.pie.percepciones);
-        return prev.map((p, i) => (pares.has(i) ? { ...p, aplicar: true, importeManual: pares.get(i).importe } : p));
-      });
+      percLeidas.current = d.pie.percepciones;
+      setPercepciones(tildarDelPapel);
     }
     return filas.length;
   };
@@ -1545,6 +1552,17 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
    * una promo es una decisión, no un efecto de cargar la factura. */
   const [trasladarIds, setTrasladarIds] = useState(() => new Set());
   const toggleTrasladar = toggleEnSet(setTrasladarIds);
+  /* La horma al peso (28/11/2026, pedido del dueño): es para Coffit y lo que importa es el
+   * $/kg neto del papel, así que su descuento arranca tildado (una sola vez; si se destilda, queda). */
+  const trasladadosAlPeso = useRef(new Set());
+  useEffect(() => {
+    const nuevos = impacto
+      .filter((d) => d.alPeso && d.descDistinto && !trasladadosAlPeso.current.has(d.productoId))
+      .map((d) => d.productoId);
+    if (!nuevos.length) return;
+    nuevos.forEach((id) => trasladadosAlPeso.current.add(id));
+    setTrasladarIds((prev) => new Set([...prev, ...nuevos]));
+  }, [impacto]);
   const conDescuentoDistinto = impacto.filter((d) => d.descDistinto);
   /* Lo que viaja: el costo (si cambió y está tildado) y/o el descuento
    * (si se tildó trasladarlo). Trasladar sin tocar el costo manda el costo
@@ -2060,6 +2078,14 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     const kg = Number(it.bultos) || 0;
     const kgU = Number(it.kgPorUnidad) || 0;
     const r = calcRow(it);
+    /* 28/11/2026: el $/kg a la vista es el del papel (con el descuento del renglón), no el
+     * costo por unidad ÷ el peso del nombre: si las hormas pesan otra cosa, ese mentía. */
+    const desc = Number(it.descuento) || 0;
+    const precioKg = Number(it.costoBulto) || 0;
+    const unidades = unidadesAlPeso(it);
+    /* Las hormas tienen que cerrar con los kilos: 5 de 3,5 kg son 17,5, no los 14,97 del papel. */
+    const pesoReal = unidades > 0 ? kg / unidades : 0;
+    const noCierra = !it.yaEntraron && kgU > 0 && pesoReal > 0 && Math.abs(pesoReal / kgU - 1) > 0.12;
     return (
       <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <span>Al peso: {num(kg, 3)} kg, unidad de</span>
@@ -2086,9 +2112,16 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         )}
         {kgU > 0 && r.costoUnitario > 0 && (
           <span>
-            → <strong>{money(r.costoUnitario)}</strong> por unidad ({money(r.costoUnitario / kgU)}/kg)
+            → <strong>{money(r.costoUnitario * (1 - desc / 100))}</strong> por unidad
+            {' '}({money(precioKg * (1 - desc / 100))}/kg{desc > 0 ? `, con el ${num(desc, 1)} % de descuento` : ''})
             {it.yaEntraron ? ' · no suma stock' : ''}
           </span>
+        )}
+        {noCierra && (
+          <strong style={{ color: 'var(--crm-color-danger)' }}>
+            {num(unidades, 0)} de {num(kgU, 3)} kg son {num(unidades * kgU, 2)} kg y el papel dice {num(kg, 2)} kg
+            {' '}(serían {unidadesSugeridas(kg, kgU)}). Revisá cuántas llegaron.
+          </strong>
         )}
         {!(kgU > 0) && <strong style={{ color: 'var(--crm-color-danger)' }}>Poné cuántos kg pesa una unidad</strong>}
       </span>
