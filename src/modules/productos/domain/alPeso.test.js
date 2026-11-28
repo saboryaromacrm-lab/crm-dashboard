@@ -11,12 +11,35 @@ test('los kg de la horma salen del nombre', () => {
   assert.equal(kgPorUnidadDe('Queso sin peso'), null);
 });
 
-test('viene al peso: por unidad, con kg en el nombre y cantidad con decimales', () => {
+test('viene al peso: una pieza de 1 kg o más, cantidad con decimales y nada que hable de bultos', () => {
   const danbo = { tipo: 'entero', nombre: 'Queso Danbo Horma 3.5k' };
   assert.equal(vieneAlPeso(danbo, 18.53), true);
+  assert.equal(vieneAlPeso(danbo, { cantidad: 14.97, unidad: 'KG', descripcion: 'QUESO LS DANBO SIN LACTOSA HORMA 3.5 KG' }, 1), true);
+  assert.equal(vieneAlPeso(danbo, { cantidad: 14.97, unidad: '', descripcion: 'QUESO LS DANBO SIN LACTOSA HORMA 3.5 KG' }), true);
   assert.equal(vieneAlPeso(danbo, 5), false);
   assert.equal(vieneAlPeso({ tipo: 'granel', nombre: 'Queso x 3.5kg' }, 18.53), false);
   assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'Leche x1l' }, 1.5), false);
+  // El papel dice que son unidades o cajas: manda el papel.
+  assert.equal(vieneAlPeso(danbo, { cantidad: 2.5, unidad: 'UN' }), false);
+  assert.equal(vieneAlPeso(danbo, { cantidad: 2.5, unidad: 'CJ.' }), false);
+  assert.equal(vieneAlPeso(danbo, { cantidad: 2.5, bultosPapel: 1 }), false);
+  // Ni media horma no es una entrega al peso.
+  assert.equal(vieneAlPeso(danbo, 1.2), false);
+});
+
+test('un bulto y medio NO es un peso (Angiola, 28/11/2026)', () => {
+  const gallet = { tipo: 'entero', nombre: 'GALLET S/A DE CHOCOLATE ANGIOLA X120G' };
+  const papel = { cantidad: 1.5, unidad: '', descripcion: 'Galletitas Sin Azúcar Sabor Chocolate X 120g - Bulto x 12.000u.' };
+  assert.equal(vieneAlPeso(gallet, papel, 12), false);
+  // Cada defensa alcanza sola: el paquete de 120 g, la descripción, el medio bulto.
+  assert.equal(vieneAlPeso(gallet, 1.5), false);
+  assert.equal(vieneAlPeso(gallet, { cantidad: 1.5, unidad: 'KG' }), false);
+  assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'Queso Barra x3kg' }, { cantidad: 1.5, descripcion: 'QUESO BARRA 3KG - Caja x 4' }), false);
+  assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'Queso Barra x3kg' }, 1.5, 4), false);
+  assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'ALFAJOR DE CHOCOLATE BAÑADO SIN TACC ANGIOLA X55G' }, 1.5, 18), false);
+  // Con «KG» en el papel, una pieza chica (salame de 400 g) sí puede venir al peso.
+  assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'Salame Milán x400g' }, { cantidad: 2.37, unidad: 'KG' }), true);
+  assert.equal(vieneAlPeso({ tipo: 'entero', nombre: 'Salame Milán x400g' }, { cantidad: 2.37 }), false);
 });
 
 test('las hormas que graba el renglón', () => {

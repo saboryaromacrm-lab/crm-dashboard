@@ -998,7 +998,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     };
     /* La horma cobrada en kilos («18,53 × $12.321,60»): al peso, con el $/kg del papel. */
     const precioKg = Number(x.costoBulto) || 0;
-    if (!vieneAlPeso(prod, x.cantidad) || !(precioKg > 0)) return fila;
+    if (!vieneAlPeso(prod, x, porBulto || entry?.cantidad) || !(precioKg > 0)) return fila;
     return {
       ...fila,
       modo: 'peso',
@@ -1501,6 +1501,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         pareceIva,
         salto,
         factorSalto,
+        saltoExplicado: it.modo === 'peso' && costoCargado > 0 && costoBulto > 0
+          && costoCargado / costoBulto > 0.5 && costoCargado / costoBulto < 2,
         alPeso: it.modo === 'peso' ? {
           kgPorUnidad: Number(it.kgPorUnidad) || 0, precioKg: Number(it.costoBulto) || 0,
           kg: Number(it.bultos) || 0, unidades: unidadesAlPeso(it), yaEntraron: !!it.yaEntraron,
@@ -1585,9 +1587,11 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
   /* Los saltos confirmados: destildados por defecto — el punto es que alguien lo mire. */
   const [saltosOk, setSaltosOk] = useState(() => new Set());
   const toggleSalto = toggleEnSet(setSaltosOk);
-  /* Al peso, el salto no es un cero de más: es el $/kg pasado a la horma, con la cuenta a la vista. */
-  const saltosSinConfirmar = costosAActualizar.filter((d) => d.salto && d.difRelevante && !omitido(d) && !d.alPeso && !saltosOk.has(d.productoId));
-  const confirmarSaltos = costosAActualizar.filter((d) => d.salto && (d.alPeso || saltosOk.has(d.productoId))).map((d) => d.productoId);
+  /* Al peso, el salto se aprueba solo únicamente si tiene explicación: el costo anterior era el $/kg
+   * guardado como si fuera la unidad (`saltoExplicado`). Cualquier otro salto pide el tilde (28/11/2026:
+   * una factura mal tomada como «al peso» pasaba +314 % sin que nadie lo confirmara). */
+  const saltosSinConfirmar = costosAActualizar.filter((d) => d.salto && d.difRelevante && !omitido(d) && !d.saltoExplicado && !saltosOk.has(d.productoId));
+  const confirmarSaltos = costosAActualizar.filter((d) => d.salto && (d.saltoExplicado || saltosOk.has(d.productoId))).map((d) => d.productoId);
   // En B o C el costo SUBE lo que era el IVA, y es lo correcto: ese IVA no se recupera.
   const hayAvisoIva = discriminaIva && diferencias.some((d) => d.pareceIva && !omitido(d));
 
@@ -2797,7 +2801,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                         {d.alPeso.unidades > 0 && !d.alPeso.yaEntraron ? ` en ${num(d.alPeso.unidades, 0)} u. (${num(d.alPeso.kg / d.alPeso.unidades, 2)} kg c/u)` : ''}
                       </div>
                     )}
-                    {d.salto && incluirCosto && !d.alPeso && (
+                    {d.salto && incluirCosto && !d.saltoExplicado && (
                       <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: 'var(--crm-color-danger)', fontWeight: 600 }}>
                         <input
                           type="checkbox"
@@ -2825,12 +2829,22 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                     )}
                   </td>
                   <td className={s.num}>
-                    {conNeto ? (
+                    {/* AL PESO, EL KILO PRIMERO (28/11/2026, pedido del dueño: «muestra en grande la
+                        pieza entera»): una línea clara con lo que queda sin impuestos por kg y por unidad. */}
+                    {d.alPeso && d.alPeso.precioKg > 0 ? (
+                      <>
+                        <div className={s.hint} style={{ margin: 0, whiteSpace: 'nowrap' }}>Queda sin impuestos</div>
+                        <div style={{ whiteSpace: 'nowrap' }}><strong>{money(precioKgNeto)}</strong><span className={s.muted}> por kg</span></div>
+                        <div style={{ whiteSpace: 'nowrap' }}>{money(netoNuevo)}<span className={s.muted}> por unidad</span></div>
+                        {descQueda > 0.05 && (
+                          <div className={s.hint} style={{ margin: 0, whiteSpace: 'nowrap' }}>lista {money(d.costoFacturado)}/u − {num(descQueda, 1)} %</div>
+                        )}
+                      </>
+                    ) : conNeto ? (
                       <>
                         <strong>{money(netoNuevo)}</strong><span className={s.muted}>/{d.unidad.replace('.', '')}</span>
                         <div className={s.hint} style={{ margin: 0 }}>
-                          lista {money(d.costoFacturado)}{descQueda > 0.05 ? ` − ${num(descQueda, 1)} %` : ''}
-                          {d.alPeso && d.alPeso.precioKg > 0 ? ` · ${money(d.alPeso.precioKg * (1 - descQueda / 100))}/kg` : ''}
+                          sin impuestos · lista {money(d.costoFacturado)}{descQueda > 0.05 ? ` − ${num(descQueda, 1)} %` : ''}
                         </div>
                       </>
                     ) : (

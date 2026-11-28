@@ -27,10 +27,52 @@ export function kgPorUnidadDe(nombre) {
   return p?.unidad === 'g' && p.valor > 0 ? p.valor / 1000 : null;
 }
 
-/** ¿Este renglón del papel viene al peso? Un producto por unidad, con kg en el nombre, y cantidad con decimales. */
-export function vieneAlPeso(prod, cantidadPapel) {
-  const q = Number(cantidadPapel) || 0;
-  return prod?.tipo === 'entero' && kgPorUnidadDe(prod.nombre) != null && q > 0 && Math.abs(q - Math.round(q)) > 1e-9;
+/*
+ * ¿ESTE RENGLÓN DEL PAPEL VIENE AL PESO? (regla estricta, 28/11/2026)
+ *
+ * La primera regla (producto por unidad + kg en el nombre + cantidad con
+ * decimales) tomó como «al peso» una factura de Angiola con «1,5 bultos» de
+ * galletitas «X120G»: 1,5 kg de un paquete de 0,12 kg. Un bulto y medio no es
+ * un peso. Ahora TODO esto tiene que cumplirse:
+ *
+ *   · el producto es por unidad y su nombre dice cuánto pesa;
+ *   · es una PIEZA que se pesa: 1 kg o más (una horma, un fiambre). Un paquete
+ *     de 120 g no se factura por kilo; desde 250 g solo si el papel dice «KG»;
+ *   · la cantidad tiene decimales y alcanza al menos para media pieza;
+ *   · el papel NO habla en bultos: ni su unidad (CJ, BU, PQ, DIS…), ni su
+ *     descripción («Bulto x 12u.», «Caja x 6»), ni una columna de bultos aparte;
+ *   · la cantidad NO es una fracción de bulto del formato: 1,5 × 12 = 18
+ *     unidades justas es un bulto y medio, no 1,5 kg;
+ *   · si el papel dice que la unidad es «UN», manda el papel: no es al peso.
+ *
+ * Ante la duda NO es al peso: el renglón se carga en bultos como siempre y
+ * quien carga puede pasarlo a «kg (al peso)» con el selector.
+ * `renglon`: { cantidad, unidad, descripcion, bultosPapel } como lo leyó la IA
+ * (o solo la cantidad). `bulto`: unidades por bulto del formato del proveedor.
+ */
+const UNIDAD_KG = /^(kg|kgs|k|kilo|kilos|kgr|kilogramo|kilogramos)$/;
+const UNIDAD_BULTO = /^(cj|caj|caja|cajas|bu|bto|btos|bul|bulto|bultos|pq|paq|pack|packs|dis|disp|display|displays|fd|fardo|fardos|doc|docena)$/;
+const UNIDAD_UNIDAD = /^(u|un|uni|unid|und|unidad|unidades|pza|pieza|piezas)$/;
+const HABLA_DE_BULTOS = /\b(bultos?|cajas?|packs?|displays?|fardos?)\b|\bx\s*\d{1,4}(?:[.,]\d+)?\s*(?:u|un|und|unid|unidades)\b/i;
+const esEntero = (n) => Math.abs(n - Math.round(n)) < 1e-6;
+
+export function vieneAlPeso(prod, renglon, bulto = 0) {
+  const r = renglon != null && typeof renglon === 'object' ? renglon : { cantidad: renglon };
+  const q = Number(r.cantidad) || 0;
+  const kgU = prod?.tipo === 'entero' ? kgPorUnidadDe(prod.nombre) : null;
+  if (kgU == null || !(q > 0) || esEntero(q)) return false;
+
+  const unidad = String(r.unidad ?? '').trim().toLowerCase().replace(/[.\s]/g, '');
+  const diceKg = UNIDAD_KG.test(unidad);
+  if (UNIDAD_BULTO.test(unidad) || UNIDAD_UNIDAD.test(unidad)) return false;
+  if (Number(r.bultosPapel) > 0) return false;
+  if (HABLA_DE_BULTOS.test(String(r.descripcion ?? ''))) return false;
+
+  const n = Number(bulto) || 0;
+  if (n > 1 && esEntero(q * n)) return false; // un bulto y medio de 12 = 18 unidades
+  if (kgU < (diceKg ? 0.25 : 1)) return false; // un paquete no se pesa
+  if (q < kgU * 0.5) return false; // ni media pieza
+  return true;
 }
 
 /** Las unidades sugeridas para `kg`: redondeado, al menos una. */
