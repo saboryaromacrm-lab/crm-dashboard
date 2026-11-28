@@ -1342,6 +1342,8 @@ function _cleanComprobante(o) {
       porBulto: Number(it.porBulto) > 1 ? Number(it.porBulto) : undefined,
       /* O el display, si el renglón se cargó por display (0203). */
       porDisplay: Number(it.porDisplay) > 1 ? Number(it.porDisplay) : undefined,
+      /* Los kg del papel si vino al peso (0250): el kilo de Coffit sale del peso real. */
+      kgPapel: Number(it.kgPapel) > 0 ? Number(it.kgPapel) : undefined,
     })),
   };
 }

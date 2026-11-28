@@ -1732,6 +1732,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
           // Cómo vino (0161): el detalle lo muestra en bultos (o displays, 0203), como la factura. Suelto, ninguno.
           porBulto: (it.modo || 'bulto') === 'bulto' ? Number(it.porBulto) || undefined : undefined,
           porDisplay: it.modo === 'display' ? Number(it.porDisplay) || undefined : undefined,
+          // Al peso (0250): los kg del papel, para que el kilo de Coffit salga del peso real.
+          kgPapel: it.modo === 'peso' ? Number(it.bultos) || undefined : undefined,
           paraCafeteria: deCoffit(it) || undefined,
         };
       });
@@ -2749,7 +2751,14 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
               const conNeto = !d.esFinal && d.costoFacturado > 0 && (descQueda > 0.05 || d.descFormato > 0.05);
               const netoNuevo = d.costoFacturado * (1 - descQueda / 100);
               const netoAntes = d.costoCargado != null ? d.costoCargado * (1 - d.descFormato / 100) : null;
-              const variacion = conNeto && d.variacion != null && netoAntes > 0 ? (netoNuevo / netoAntes - 1) * 100 : d.variacion;
+              /* EL COSTO ANTERIOR QUE ERA POR KG (28/11/2026): la horma de Danbo tenía $13.938
+               * «por unidad», que era el $/kg (en octubre las hormas entraban a $0). Si el anterior
+               * está cerca del $/kg del papel (entre la mitad y el doble), se compara kilo contra kilo. */
+              const precioKgNeto = d.alPeso ? d.alPeso.precioKg * (1 - descQueda / 100) : 0;
+              const anteriorEraKg = !!d.alPeso && d.costoCargado > 0 && d.alPeso.precioKg > 0
+                && d.costoCargado / d.alPeso.precioKg > 0.5 && d.costoCargado / d.alPeso.precioKg < 2;
+              const variacion = anteriorEraKg && netoAntes > 0 ? (precioKgNeto / netoAntes - 1) * 100
+                : conNeto && d.variacion != null && netoAntes > 0 ? (netoNuevo / netoAntes - 1) * 100 : d.variacion;
               const subio = variacion != null && variacion > 0;
               const pr = proyeccionAlDia ? proyeccion.porId.get(d.productoId) : null;
               return (
@@ -2805,7 +2814,12 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                   <td className={s.num}>
                     {d.costoCargado == null
                       ? <span className={s.muted}>nuevo</span>
-                      : <>{money(d.costoCargado)}<span className={s.muted}>/{d.unidad.replace('.', '')}</span></>}
+                      : anteriorEraKg ? (
+                        <>
+                          {money(d.costoCargado)}<span className={s.muted}>/kg</span>
+                          <div className={s.hint} style={{ margin: 0 }}>estaba cargado como si fuera la unidad: al guardar queda por unidad</div>
+                        </>
+                      ) : <>{money(d.costoCargado)}<span className={s.muted}>/{d.unidad.replace('.', '')}</span></>}
                     {conNeto && netoAntes != null && d.descFormato > 0.05 && (
                       <div className={s.hint} style={{ margin: 0 }}>neto {money(netoAntes)} (−{num(d.descFormato, 1)} %)</div>
                     )}
