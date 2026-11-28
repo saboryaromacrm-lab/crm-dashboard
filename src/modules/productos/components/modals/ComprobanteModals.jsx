@@ -11,6 +11,7 @@ import { emparejarPercepciones, tipoSegunNombre } from '../../domain/percepcione
 import { contraLaOtraMitad, porcDistintoDeLaFicha } from '../../domain/otraMitad.js';
 import { dudasDelProducto, pesoDe } from '../../domain/parecidoPapel.js';
 import { kgPorUnidadDe, unidadesAlPeso, unidadesSugeridas, vieneAlPeso, yaEntraronSegunHistorial } from '../../domain/alPeso.js';
+import { costoQueQueda, lecturasDelCosto } from '../../domain/descuentoPapel.js';
 import { preciosConIvaAdentro, sinIva } from '../../domain/ivaAdentro.js';
 import { leerSesion } from '@core/auth/sesion.js';
 import { verificadorEan13 } from '@core/services/barcode.js';
@@ -656,7 +657,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     setPagarAhora('');
     setCostosOmitidos(new Set());
     setActivarIds(new Set());
-    setTrasladarIds(new Set());
+    setTrasladoElegido(new Map());
     setLlegada(LLEGADA_VACIA);
     setCubreFaltantes({});
   };
@@ -1396,7 +1397,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
   const cubreNota = esNotaCredito ? cubreDe(faltantesPendientes, cubreFaltantes) : [];
   const erroresLlegada = [...(resultadoLlegada?.errores ?? []), ...cubreLlegada.map((x) => x.error), ...cubreNota.map((x) => x.error)].filter(Boolean);
 
-  const impacto = useMemo(() => {
+  const impactoBase = useMemo(() => {
     const pid = parseInt(provId, 10);
     if (!pid) return [];
     const preciosOtra = new Map((datosOtraMitad?.precios ?? []).map((x) => [x.productoId, x]));
@@ -1463,6 +1464,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
       const d1Trasladado = Math.max(0, (1 - (1 - descFactura / 100) / (1 - otros / 100)) * 100);
       // En modo final no hay descuento que trasladar: el papel ya entra neto.
       const descDistinto = !!entry && !esFinal && Math.abs(descFactura - descFormato) >= 0.05;
+      /* Las dos lecturas del renglón (lista contra lista, neto contra neto) y cuál va de entrada: domain/descuentoPapel.js. */
+      const lect = entry && !esFinal ? lecturasDelCosto({ listaPapel: costo, descPapel: descFactura, listaFormato: costoCargado, descFormato }) : null;
 
       // Heurística: si la diferencia es casi exactamente una alícuota de IVA, lo
       // más probable es que el costo cargado tenga el IVA adentro.
@@ -1493,6 +1496,12 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         costoBultoFacturado,
         bultoCambio,
         difRelevante: difRelevante || bultoCambio,
+        difListaRelevante: difRelevante,
+        difNetoRelevante: lect ? lect.cambiaNeto : difRelevante,
+        variacionLista: variacion,
+        variacionNeta: lect ? lect.variacionNeta : variacion,
+        trasladoSugerido: !!lect?.trasladoSugerido,
+        listaPapel: costo,
         descFactura,
         descFormato,
         d1Trasladado: Math.round(d1Trasladado * 100) / 100,
@@ -1514,6 +1523,31 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     }
     return out;
   }, [items, provId, store, factorBonif, datosOtraMitad, tipo]);
+
+  /*
+   * EL TRASLADO DEL DESCUENTO (28/11/2026): manda lo que se paga. Antes arrancaba
+   * siempre destildado y el costo quedaba en la lista pelada: la liquidación de Kony
+   * (lista + 15 %) pisó el neto de su factura A y la góndola subió 17,65 % sin aumento.
+   * Ahora cada fila arranca con la lectura que menos mueve el costo (`trasladoSugerido`;
+   * la horma al peso, siempre trasladada) y lo que elige quien carga manda sobre eso.
+   * Trasladado, el producto queda como el papel y se compara neto contra neto; sin
+   * trasladar, conserva su descuento y se compara lista contra lista (una promo).
+   */
+  const [trasladoElegido, setTrasladoElegido] = useState(() => new Map());
+  const trasladarIds = useMemo(() => new Set(impactoBase
+    .filter((d) => d.descDistinto && (trasladoElegido.has(d.productoId) ? trasladoElegido.get(d.productoId) : d.trasladoSugerido || !!d.alPeso))
+    .map((d) => d.productoId)), [impactoBase, trasladoElegido]);
+  const toggleTrasladar = (prodId) => setTrasladoElegido((prev) => new Map(prev).set(prodId, !trasladarIds.has(prodId)));
+  const impacto = useMemo(() => impactoBase.map((d) => {
+    if (!d.descDistinto) return d;
+    const traslada = trasladarIds.has(d.productoId);
+    return {
+      ...d,
+      traslada,
+      difRelevante: (traslada ? d.difNetoRelevante : d.difListaRelevante) || d.bultoCambio,
+      variacion: traslada ? d.variacionNeta : d.variacionLista,
+    };
+  }), [impactoBase, trasladarIds]);
 
   const diferencias = impacto.filter((d) => d.difRelevante);
   const conOtraMitadDistinta = impacto.filter((d) => d.otraMitad);
@@ -1553,36 +1587,14 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
   }, [impacto]);
   const toggleActivar = toggleEnSet(setActivarIds);
 
-  /* El traslado del descuento: destildado por defecto — bajar la góndola por
-   * una promo es una decisión, no un efecto de cargar la factura. */
-  const [trasladarIds, setTrasladarIds] = useState(() => new Set());
-  const toggleTrasladar = toggleEnSet(setTrasladarIds);
-  /* La horma al peso (28/11/2026, pedido del dueño): es para Coffit y lo que importa es el
-   * $/kg neto del papel, así que su descuento arranca tildado (una sola vez; si se destilda, queda). */
-  const trasladadosAlPeso = useRef(new Set());
-  useEffect(() => {
-    const nuevos = impacto
-      .filter((d) => d.alPeso && d.descDistinto && !trasladadosAlPeso.current.has(d.productoId))
-      .map((d) => d.productoId);
-    if (!nuevos.length) return;
-    nuevos.forEach((id) => trasladadosAlPeso.current.add(id));
-    setTrasladarIds((prev) => new Set([...prev, ...nuevos]));
-  }, [impacto]);
   const conDescuentoDistinto = impacto.filter((d) => d.descDistinto);
-  /* Lo que viaja: el costo (si cambió y está tildado) y/o el descuento
-   * (si se tildó trasladarlo). Trasladar sin tocar el costo manda el costo
-   * que el formato ya tiene. */
+  /* Lo que viaja: el costo que cambió y está tildado. Con el descuento trasladado viaja
+   * el papel entero (su lista y su descuento) y «cambió» es neto contra neto: si el neto es
+   * el mismo que ya tenía el producto, no viaja nada (antes viajaba el costo viejo con el
+   * descuento nuevo, que sobre un costo ya neto descontaba dos veces). */
   const costosAActualizar = impacto
-    .filter((d) => (d.difRelevante && !omitido(d)) || (d.descDistinto && trasladarIds.has(d.productoId)))
-    .map((d) => {
-      const usaCosto = d.difRelevante && !omitido(d);
-      return {
-        ...d,
-        costoBultoFacturado: usaCosto || !d.entry ? d.costoBultoFacturado : d.entry.costo,
-        bultoFacturado: usaCosto || !d.entry ? d.bultoFacturado : d.entry.cantidad,
-        descuentoNuevo: d.descDistinto && trasladarIds.has(d.productoId) ? d.d1Trasladado : undefined,
-      };
-    });
+    .filter((d) => d.difRelevante && !omitido(d))
+    .map((d) => ({ ...d, descuentoNuevo: d.traslada ? d.d1Trasladado : undefined }));
   const aActivar = cambiablesActivo.filter((d) => activarIds.has(d.productoId));
   /* Los saltos confirmados: destildados por defecto — el punto es que alguien lo mire. */
   const [saltosOk, setSaltosOk] = useState(() => new Set());
@@ -2764,6 +2776,14 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
               const variacion = anteriorEraKg && netoAntes > 0 ? (precioKgNeto / netoAntes - 1) * 100
                 : conNeto && d.variacion != null && netoAntes > 0 ? (netoNuevo / netoAntes - 1) * 100 : d.variacion;
               const subio = variacion != null && variacion > 0;
+              /* Lo que queda de costo contra lo que se pagó: si lo elegido lo deja lejos, la fila lo dice. */
+              const queda = d.descDistinto ? costoQueQueda({
+                listaPapel: d.listaPapel, descPapel: d.descFactura, listaFormato: d.costoCargado, descFormato: d.descFormato,
+                traslada: !!d.traslada, actualizaCosto: incluirCosto,
+              }) : null;
+              const lejos = queda && queda.desvio != null && Math.abs(queda.desvio) >= 0.5;
+              /* En rojo cuando se eligió contra la lectura sugerida o el costo queda DEBAJO de lo pagado; una promo sin trasladar, en gris. */
+              const lejosGrave = lejos && (queda.desvio < 0 || d.trasladoSugerido);
               const pr = proyeccionAlDia ? proyeccion.porId.get(d.productoId) : null;
               return (
                 <tr key={d.productoId}>
@@ -2860,7 +2880,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                   </td>
                   <td>
                     {d.descDistinto ? (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }} title="El formato de compra toma el descuento de esta factura: el costo cambia y la góndola con él">
+                      <>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }} title="Tildado, el producto queda como el papel (su lista y su descuento): el costo es lo que se pagó. Destildado, el descuento es una promo de esta vez y no baja el costo">
                         <input
                           type="checkbox"
                           checked={trasladarIds.has(d.productoId)}
@@ -2871,6 +2892,16 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                           trasladar: {num(d.descFormato, 1)}% → <strong>{num(d.descFactura, 1)}%</strong>
                         </span>
                       </label>
+                      {d.traslada && !d.difNetoRelevante && d.difListaRelevante && (
+                        <div className={s.hint} style={{ margin: 0 }}>mismo precio que ya tenía, escrito con descuento: no cambia</div>
+                      )}
+                      {lejos && (
+                        <div className={s.hint} style={{ margin: 0, ...(lejosGrave ? { color: 'var(--crm-color-danger)', fontWeight: 600 } : null) }}>
+                          {d.traslada ? 'sin actualizar el costo' : 'sin trasladar'}, el costo queda en {money(queda.queda)}: pagaste {money(queda.pagado)}
+                          {' '}({queda.desvio > 0 ? '+' : ''}{num(queda.desvio, 1)} %)
+                        </div>
+                      )}
+                      </>
                     ) : (
                       <span className={s.muted}>{d.descFactura > 0.05 ? `${num(d.descFactura, 1)}% (igual)` : '—'}</span>
                     )}
