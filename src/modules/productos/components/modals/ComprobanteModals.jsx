@@ -1501,7 +1501,10 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         pareceIva,
         salto,
         factorSalto,
-        alPeso: it.modo === 'peso' ? { kgPorUnidad: Number(it.kgPorUnidad) || 0, precioKg: Number(it.costoBulto) || 0 } : null,
+        alPeso: it.modo === 'peso' ? {
+          kgPorUnidad: Number(it.kgPorUnidad) || 0, precioKg: Number(it.costoBulto) || 0,
+          kg: Number(it.bultos) || 0, unidades: unidadesAlPeso(it), yaEntraron: !!it.yaEntraron,
+        } : null,
         otraMitad: vsOtra ? { ...vsOtra, netoOtra: otra.netoUnitario, etiqueta: papelOtra?.etiqueta, fecha: papelOtra?.fecha } : null,
         esActivo: store.formatoActivo(prod)?.proveedorId === pid,
         activoNombre: store.getProveedor(store.formatoActivo(prod)?.proveedorId)?.nombre || '—',
@@ -2738,7 +2741,16 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
             {impacto.map((d) => {
               const incluirCosto = d.difRelevante && !omitido(d);
               const activar = activarIds.has(d.productoId);
-              const subio = d.variacion != null && d.variacion > 0;
+              /* NETO CONTRA NETO (28/11/2026, pedido del dueño: «calculo que tiene que ser
+               * $13.046,40/kg»): el costo nuevo es de lista y el descuento iba en otra columna,
+               * así que la fila no mostraba lo que de verdad se paga. Con descuento (el que queda
+               * en el formato después de guardar), se muestra el neto y la variación es neta. */
+              const descQueda = d.descDistinto && trasladarIds.has(d.productoId) ? d.descFactura : d.descFormato;
+              const conNeto = !d.esFinal && d.costoFacturado > 0 && (descQueda > 0.05 || d.descFormato > 0.05);
+              const netoNuevo = d.costoFacturado * (1 - descQueda / 100);
+              const netoAntes = d.costoCargado != null ? d.costoCargado * (1 - d.descFormato / 100) : null;
+              const variacion = conNeto && d.variacion != null && netoAntes > 0 ? (netoNuevo / netoAntes - 1) * 100 : d.variacion;
+              const subio = variacion != null && variacion > 0;
               const pr = proyeccionAlDia ? proyeccion.porId.get(d.productoId) : null;
               return (
                 <tr key={d.productoId}>
@@ -2772,7 +2784,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                     )}
                     {d.alPeso && (
                       <div className={s.hint} style={{ margin: 0 }}>
-                        al peso: {money(d.alPeso.precioKg)}/kg × {num(d.alPeso.kgPorUnidad, 3)} kg por unidad
+                        al peso: {num(d.alPeso.kg, 3)} kg × {money(d.alPeso.precioKg)}/kg
+                        {d.alPeso.unidades > 0 && !d.alPeso.yaEntraron ? ` en ${num(d.alPeso.unidades, 0)} u. (${num(d.alPeso.kg / d.alPeso.unidades, 2)} kg c/u)` : ''}
                       </div>
                     )}
                     {d.salto && incluirCosto && !d.alPeso && (
@@ -2793,14 +2806,27 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
                     {d.costoCargado == null
                       ? <span className={s.muted}>nuevo</span>
                       : <>{money(d.costoCargado)}<span className={s.muted}>/{d.unidad.replace('.', '')}</span></>}
+                    {conNeto && netoAntes != null && d.descFormato > 0.05 && (
+                      <div className={s.hint} style={{ margin: 0 }}>neto {money(netoAntes)} (−{num(d.descFormato, 1)} %)</div>
+                    )}
                   </td>
                   <td className={s.num}>
-                    <strong>{money(d.costoFacturado)}</strong><span className={s.muted}>/{d.unidad.replace('.', '')}</span>
+                    {conNeto ? (
+                      <>
+                        <strong>{money(netoNuevo)}</strong><span className={s.muted}>/{d.unidad.replace('.', '')}</span>
+                        <div className={s.hint} style={{ margin: 0 }}>
+                          lista {money(d.costoFacturado)}{descQueda > 0.05 ? ` − ${num(descQueda, 1)} %` : ''}
+                          {d.alPeso && d.alPeso.precioKg > 0 ? ` · ${money(d.alPeso.precioKg * (1 - descQueda / 100))}/kg` : ''}
+                        </div>
+                      </>
+                    ) : (
+                      <><strong>{money(d.costoFacturado)}</strong><span className={s.muted}>/{d.unidad.replace('.', '')}</span></>
+                    )}
                   </td>
                   <td className={s.num}>
-                    {d.variacion == null ? '—' : (
+                    {variacion == null ? '—' : (
                       <strong style={{ color: subio ? 'var(--crm-color-danger)' : 'var(--crm-color-success)' }}>
-                        {d.variacion > 0 ? '+' : ''}{num(d.variacion, 1)}%
+                        {variacion > 0 ? '+' : ''}{num(variacion, 1)}%
                       </strong>
                     )}
                   </td>
