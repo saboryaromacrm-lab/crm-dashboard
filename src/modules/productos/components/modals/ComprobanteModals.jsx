@@ -12,6 +12,7 @@ import { contraLaOtraMitad, porcDistintoDeLaFicha } from '../../domain/otraMitad
 import { dudasDelProducto, pesoDe } from '../../domain/parecidoPapel.js';
 import { kgPorUnidadDe, unidadesAlPeso, unidadesSugeridas, vieneAlPeso, yaEntraronSegunHistorial } from '../../domain/alPeso.js';
 import { costoQueQueda, lecturasDelCosto } from '../../domain/descuentoPapel.js';
+import { bonifComplementaria, esPapelPorMitades, notaSinStock } from '../../domain/porMitades.js';
 import { preciosConIvaAdentro, sinIva } from '../../domain/ivaAdentro.js';
 import { leerSesion } from '@core/auth/sesion.js';
 import { verificadorEan13 } from '@core/services/barcode.js';
@@ -658,6 +659,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     setCostosOmitidos(new Set());
     setActivarIds(new Set());
     setTrasladoElegido(new Map());
+    setMitadesElegido(null);
+    setSumaStockIgual(false);
     setLlegada(LLEGADA_VACIA);
     setCubreFaltantes({});
   };
@@ -799,7 +802,6 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
   const yaEntro = (it) => it.modo === 'peso' && !!it.yaEntraron;
   const soloPrecio = permiteRecepcion && !esConversion && conCantidad.length > 0 && conCantidad.every(yaEntro);
   const mezclaYaEntraron = !soloPrecio && conCantidad.some(yaEntro);
-  const ingresaMercaderia = permiteRecepcion && !soloPrecio;
 
   /** % del papel; el importe se puede corregir porque el proveedor redondea a su modo. */
   const [bonifPct, setBonifPct] = useState('');
@@ -814,6 +816,72 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
    */
   const hayBonif = (Number(bonifPct) || 0) > 0 || (bonifManual ?? 0) > 0;
   const factorBonif = bruto > 0 ? 1 - bonifImporte / bruto : 1;
+
+  /*
+   * LA OTRA MITAD (21/11/2026): la factura A de esta liquidación o al revés,
+   * del mismo proveedor y a ±7 días. Con ella, «Impacto en precios» avisa si
+   * las dos mitades no cobran lo mismo (cada una pisaría el costo de la otra)
+   * y, si el proveedor trabaja mitad y mitad, se recuerda la que falta. Sin
+   * el permiso de liquidaciones no se pide: la mitad sin factura no se ve.
+   */
+  const claveOtraMitad = puedeNoFiscal && provId && (tipo === 'liquidacion' || (tipo === 'factura' && letra === 'A'))
+    ? JSON.stringify({ proveedorId: String(provId), tipo, letra, fecha }) : '';
+  const [otraMitad, setOtraMitad] = useState({ clave: '', datos: null });
+  useEffect(() => {
+    if (!claveOtraMitad) return undefined;
+    let vigente = true;
+    store.otraMitad(JSON.parse(claveOtraMitad))
+      .then((r) => { if (vigente) setOtraMitad({ clave: claveOtraMitad, datos: r }); })
+      .catch(() => { if (vigente) setOtraMitad({ clave: claveOtraMitad, datos: null }); });
+    return () => { vigente = false; };
+  }, [claveOtraMitad, store]);
+  const datosOtraMitad = claveOtraMitad && otraMitad.clave === claveOtraMitad ? otraMitad.datos : null;
+
+  /*
+   * EL PAPEL POR MITADES QUE PARTE EL PRECIO (28/11/2026, Argendiet): todas las
+   * unidades a precio de lista con una bonificación general igual a la parte que
+   * va en la otra mitad. Esa bonificación no es un descuento (el costo se compara
+   * sin ella) y las unidades entran una sola vez, con el primero de los dos papeles
+   * que se carga. Ver domain/porMitades.js. De entrada se toma así; quien carga
+   * puede decir que es un descuento de verdad, o que este papel sí suma stock.
+   */
+  const bonifEfectiva = bruto > 0 ? (bonifImporte / bruto) * 100 : 0;
+  const candidatoMitades = puedeNoFiscal && !esConversion && !!provElegido && esPapelPorMitades({
+    tipo, letra, porcSinFactura: provElegido.porcSinFactura, facturaMensual: provElegido.facturaMensual, bonifPct: bonifEfectiva,
+  });
+  const [mitadesElegido, setMitadesElegido] = useState(null);
+  const porMitades = candidatoMitades && (mitadesElegido ?? true);
+  /* El costo no ve la bonificación de la mitad; el pie del papel y la deuda, sí. */
+  const factorBonifCosto = porMitades ? 1 : factorBonif;
+  /* La otra mitad ya cargada, entera (con sus renglones): la sección trae solo los últimos papeles. */
+  const idOtraMitad = datosOtraMitad?.papeles?.[0]?.id ?? null;
+  useEffect(() => { if (idOtraMitad) store.asegurarComprobante(idOtraMitad).catch(() => {}); }, [idOtraMitad, store]);
+  const papelOtraMitad = idOtraMitad ? store.getComprobante(idOtraMitad) : null;
+  const otraPorMitades = !!papelOtraMitad && !!provElegido && esPapelPorMitades({
+    tipo: papelOtraMitad.tipo, letra: papelOtraMitad.letra, porcSinFactura: provElegido.porcSinFactura,
+    facturaMensual: provElegido.facturaMensual, bonifPct: papelOtraMitad.bonificacion,
+  });
+  const etiquetaOtraMitad = datosOtraMitad?.papeles?.[0]?.etiqueta || '';
+  const [sumaStockIgual, setSumaStockIgual] = useState(false);
+  const yaEntroConLaOtra = porMitades && otraPorMitades && !!papelOtraMitad.recepcion;
+  const sinStockPorMitades = yaEntroConLaOtra && !sumaStockIgual;
+  /* Traer los renglones de la otra mitad: mismas unidades y mismo precio, con la bonificación que completa el 100 %. */
+  const puedeTraerOtraMitad = puedeNoFiscal && !esConversion && otraPorMitades && (papelOtraMitad.items || []).length > 0
+    && items.every((it) => !it.productoId);
+  const traerOtraMitad = () => {
+    const pid = parseInt(provId, 10);
+    setItems(papelOtraMitad.items.map((it) => {
+      const prod = store.getProducto(it.productoId);
+      const entry = (prod?.formatosCompra || []).find((e) => e.proveedorId === pid);
+      const { itemId: _itemId, ...fila } = filaDesdeItemRemito(it, entry);
+      return { ...fila, paraCafeteria: !!it.paraCafeteria };
+    }));
+    const b = bonifComplementaria(papelOtraMitad.bonificacion);
+    setBonifPct(b != null ? String(b) : '');
+    setBonifManual(null);
+    setMitadesElegido(null);
+  };
+  const ingresaMercaderia = permiteRecepcion && !soloPrecio && !sinStockPorMitades;
 
   /*
    * LO QUE DE ESTE PAPEL ES DE COFFIT (0101 · 0119). Tres fuentes, en este
@@ -1346,25 +1414,6 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
    * de distinto tamaño por precio de bolsa miente — $50.000 la de 25 kg contra
    * $42.000 la de 20 kg parece una baja, pero es $2.000/kg vs $2.100/kg.
    */
-  /*
-   * LA OTRA MITAD (21/11/2026): la factura A de esta liquidación o al revés,
-   * del mismo proveedor y a ±7 días. Con ella, «Impacto en precios» avisa si
-   * las dos mitades no cobran lo mismo (cada una pisaría el costo de la otra)
-   * y, si el proveedor trabaja mitad y mitad, se recuerda la que falta. Sin
-   * el permiso de liquidaciones no se pide: la mitad sin factura no se ve.
-   */
-  const claveOtraMitad = puedeNoFiscal && provId && (tipo === 'liquidacion' || (tipo === 'factura' && letra === 'A'))
-    ? JSON.stringify({ proveedorId: String(provId), tipo, letra, fecha }) : '';
-  const [otraMitad, setOtraMitad] = useState({ clave: '', datos: null });
-  useEffect(() => {
-    if (!claveOtraMitad) return undefined;
-    let vigente = true;
-    store.otraMitad(JSON.parse(claveOtraMitad))
-      .then((r) => { if (vigente) setOtraMitad({ clave: claveOtraMitad, datos: r }); })
-      .catch(() => { if (vigente) setOtraMitad({ clave: claveOtraMitad, datos: null }); });
-    return () => { vigente = false; };
-  }, [claveOtraMitad, store]);
-  const datosOtraMitad = claveOtraMitad && otraMitad.clave === claveOtraMitad ? otraMitad.datos : null;
 
   /*
    * LO QUE LLEGÓ (0248): en un papel que ingresa mercadería, lo que vino
@@ -1426,7 +1475,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
        * 0, marcaba siempre "cambió" y la factura no movía nada.
        */
       const esFinal = entry?.modoCosto === 'final';
-      const descFacturaRow = (1 - (1 - (Number(it.descuento) || 0) / 100) * factorBonif) * 100;
+      const descFacturaRow = (1 - (1 - (Number(it.descuento) || 0) / 100) * factorBonifCosto) * 100;
       const costoCargado = !entry ? null
         // La MERCADERÍA (sin la comisión del proveedor, 0157): es lo que dice el papel.
         : esFinal ? (({ costoBruto, cantidad }) => costoBruto / cantidad)(store.costosFormato(entry, prod.iva))
@@ -1479,7 +1528,9 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
 
       /* Contra la otra mitad, neto contra neto: lo que se paga por unidad con descuento y bonificación. */
       const otra = preciosOtra.get(prodId);
-      const vsOtra = otra ? contraLaOtraMitad(costo * (1 - descFacturaRow / 100), otra.netoUnitario, tipo === 'liquidacion') : null;
+      /* Lo que este papel cobra de verdad por unidad, con su bonificación (en un papel por mitades, la mitad del precio). */
+      const netoDelPapelU = costo * (1 - (Number(it.descuento) || 0) / 100) * factorBonif;
+      const vsOtra = otra ? contraLaOtraMitad(netoDelPapelU, otra.netoUnitario, tipo === 'liquidacion') : null;
       const papelOtra = vsOtra ? datosOtraMitad.papeles.find((p) => p.id === otra.comprobanteId) : null;
 
       out.push({
@@ -1522,7 +1573,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
       });
     }
     return out;
-  }, [items, provId, store, factorBonif, datosOtraMitad, tipo]);
+  }, [items, provId, store, factorBonif, factorBonifCosto, datosOtraMitad, tipo]);
 
   /*
    * EL TRASLADO DEL DESCUENTO (28/11/2026): manda lo que se paga. Antes arrancaba
@@ -1853,7 +1904,9 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
       // la decision de quien carga el papel: `recepcion` ahi significa "esta NC
       // devuelve mercaderia" y la API la usa para SACAR stock.
       recepcion: esNotaCredito ? devuelveMercaderia : ingresaMercaderia,
-      vencimientoPago: venc || null, observaciones: obs.trim(), items: parsed,
+      vencimientoPago: venc || null,
+      observaciones: [obs.trim(), sinStockPorMitades ? notaSinStock(etiquetaOtraMitad) : ''].filter(Boolean).join(' · '),
+      items: parsed,
       // De la bandeja: el CAE del QR (o el leído del PDF, si el QR no se pudo)
       // y la lectura que este comprobante cierra en la misma transacción.
       cae: lectura?.cae || caeIa || undefined,
@@ -2568,12 +2621,59 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
           <button type="button" className={cx(s.btn, s['btn-sm'])} onClick={irAImpacto}>Ir a Impacto en precios</button>
         </div>
       )}
+      {puedeTraerOtraMitad && (
+        <div className={cx(s.callout, s.info)} style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>
+            <strong>{etiquetaOtraMitad}</strong> de {provElegido?.nombre || 'este proveedor'} se cargó por mitades: todas las unidades
+            con {num(Number(papelOtraMitad.bonificacion) || 0, 1)} % de bonificación. Este papel es su otra mitad: mismos renglones, mismas
+            unidades y mismo precio.
+          </span>
+          <button type="button" className={cx(s.btn, s['btn-sm'])} onClick={traerOtraMitad}>Traer sus renglones</button>
+        </div>
+      )}
+      {candidatoMitades && (
+        <div className={cx(s.callout, porMitades ? s.info : s.warn)}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={porMitades}
+              aria-label="Es un papel por mitades"
+              onChange={() => setMitadesElegido(!porMitades)}
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              <strong>Papel por mitades.</strong> {provElegido?.nombre || 'Este proveedor'} trabaja mitad y mitad y este papel trae
+              todas las unidades con {num(bonifEfectiva, 1)} % de bonificación: ese % es la parte que va en{' '}
+              {tipo === 'liquidacion' ? 'la factura A' : 'la liquidación'}, <strong>no un descuento</strong>. El costo de los productos
+              se compara sin esa bonificación. Destildá solo si es un descuento de verdad.
+            </span>
+          </label>
+        </div>
+      )}
+      {yaEntroConLaOtra && (
+        <div className={cx(s.callout, sinStockPorMitades ? s.info : s.warn)}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={sinStockPorMitades}
+              aria-label="Las unidades ya entraron con la otra mitad"
+              onChange={() => setSumaStockIgual(sinStockPorMitades)}
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              <strong>El stock no se mueve</strong>: las unidades ya entraron con {etiquetaOtraMitad}
+              {datosOtraMitad?.papeles?.[0]?.fecha ? ` del ${fmtFecha(datosOtraMitad.papeles[0].fecha)}` : ''}. Este papel suma la deuda de su mitad.
+              Destildá solo si esta mercadería es otra y tiene que entrar.
+            </span>
+          </label>
+        </div>
+      )}
       {datosOtraMitad?.mitadYMitad && !datosOtraMitad.papeles.length && (
         <div className={cx(s.callout, s.info)}>
           <strong>{provElegido?.nombre || 'Este proveedor'}</strong> trabaja mitad y mitad
           ({num(datosOtraMitad.porcFicha, 0)}% sin factura) y no tiene cargada{' '}
           {tipo === 'liquidacion' ? 'una factura A' : 'una liquidación'} entre 7 días antes y 7 después de esta fecha.
-          Acordate de cargar la otra mitad: si no, la mercadería y la deuda quedan con la mitad.
+          Acordate de cargar la otra mitad: si no, {porMitades ? 'la deuda queda' : 'la mercadería y la deuda quedan'} con la mitad.
         </div>
       )}
       {conPorcDistinto.length > 0 && (
@@ -3216,6 +3316,11 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         <div className={cx(s.callout, s.info)}>
           <strong>El stock no se mueve</strong>: {conCantidad.length === 1 ? 'las unidades de este papel ya entraron' : 'las unidades de estos renglones ya entraron'}{' '}
           con la factura que las trajo a $0. Este papel pone el precio por kg y la deuda con el proveedor.
+        </div>
+      )}
+      {sinStockPorMitades && (
+        <div className={cx(s.callout, s.info)}>
+          <strong>El stock no se mueve</strong>: las unidades ya entraron con {etiquetaOtraMitad}. Este papel suma la deuda de su mitad.
         </div>
       )}
       {ingresaMercaderia && itemsValidos > 0 && (
