@@ -5,7 +5,9 @@ import { ModalDesdeAfuera } from '@modules/productos/components/ModalDesdeAfuera
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { cantTxt, queTxt } from '../domain/diferencias.js';
-import { provApi, CONDICIONES_COMPRA, MEDIOS_HABITUALES, MEDIOS_PAGO_REAL } from '../services/proveedores.api.js';
+import { cuentaDesdeSaldo } from '../domain/cuentaDesdeSaldo.js';
+import { partesAplicadas } from '../domain/pagosSinAplicar.js';
+import { errorMsg, provApi, CONDICIONES_COMPRA, MEDIOS_HABITUALES, MEDIOS_PAGO_REAL } from '../services/proveedores.api.js';
 import {
   Btn, Di, EcheqCubre, EstadoEcheqPill, ImporteCompromiso, PanelHead, Pill, Saldo, Stat, Table, VencePill,
   fmtFecha, fmtFechaHora, money, s, usePaginado,
@@ -242,7 +244,7 @@ const pasaFiltroTipo = (m, f) => {
  * daría una columna que miente en cuanto alguien elige un rango de fechas.
  */
 export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
-  const { act, openModal, esJefe } = useProveedores();
+  const { act, openModal, esJefe, toast } = useProveedores();
   const { can } = usePermissions();
   /* VER LA FACTURA ENTERA (11/11/2026, pedido del dueño): clic en una factura,
    * liquidación, ND o NC abre su detalle de Compras (sin facturar ni tomar pagos; anular sí, 27/11).
@@ -360,6 +362,17 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
     proveedor: p, docs, preseleccion, saldo: d.saldo, onChange: refrescar,
   });
 
+  /* A CUENTAS DISPONIBLES (30/11/2026): el alta se abre cargada con el proveedor, lo que falta mandarle
+   * (el saldo menos lo que ya está pedido en cuentas abiertas) y la última cuenta bancaria que usó. */
+  const mandarACuentas = async () => {
+    try {
+      const { filas } = await provApi.cuentasDisponibles({ proveedorId, estado: 'todas' });
+      openModal('cuentaDisponible', { sugerida: cuentaDesdeSaldo(proveedorId, d.saldo, filas) });
+    } catch (e) {
+      toast(errorMsg(e), 'err');
+    }
+  };
+
   return (
     <div>
       <div style={{ marginBottom: 10 }}>{volver}</div>
@@ -376,6 +389,11 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
         actions={(
           <>
             <Btn variant="btn-primary" onClick={() => abrirPago()}>Registrar un pago</Btn>
+            {d.saldo > EPS && can('proveedores.cuentas') && (
+              <Btn title="Abrir una cuenta disponible para que los clientes le transfieran lo que se le debe (todo o una parte)" onClick={mandarACuentas}>
+                A Cuentas disponibles
+              </Btn>
+            )}
             {p.facturaMensual && <Btn onClick={() => openModal('facturasMes', { proveedorId, onDone: refrescar })}>Facturas del mes</Btn>}
             <Btn onClick={() => openModal('ajuste', { proveedorId, saldo: d.saldo, comprometido, onDone: refrescar })}>+ Ajuste</Btn>
             <Btn onClick={() => openModal('ficha', { proveedorId })}>Ver ficha</Btn>
@@ -557,6 +575,13 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
                       m.sinAplicar > EPS ? `${money(m.sinAplicar)} sin aplicar` : null,
                       m.modificado ? `modificado${m.modificado.usuario ? ` por ${m.modificado.usuario}` : ''} el ${fmtFechaHora(m.modificado.fecha)}` : null,
                     ].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+                {/* A qué papel fue el pago (30/11/2026): si no, hay que ir factura por factura para saberlo. */}
+                {m.kind === 'pago' && m.aplicadoA?.length > 0 && (
+                  <div style={{ fontSize: 12.5 }}>
+                    <strong>Aplicado a:</strong>{' '}
+                    {partesAplicadas(m.aplicadoA, m.sinAplicar).map((x) => (x.importe == null ? x.etiqueta : `${x.etiqueta} (${money(x.importe)})`)).join(' · ')}
                   </div>
                 )}
                 {m.saldoDoc > EPS && (

@@ -6,7 +6,7 @@ import { useResource } from '../../hooks/useResource.js';
 import { errorMsg, provApi } from '../../services/proveedores.api.js';
 import { copiarImagenResumen } from '../../services/resumenImagen.js';
 import { fmt, saldoCuenta, textoResumenCuenta } from '@modules/ventas/domain/cuentasProveedor.js';
-import { Di, ModalShell, Pill, Table, fmtFecha, fmtFechaHora, money, s } from '../ui.jsx';
+import { Btn, Di, ModalShell, Pill, Table, fmtFecha, fmtFechaHora, money, s } from '../ui.jsx';
 import { CuentaPropiaSelect } from '@shared/components/CuentaPropiaSelect.jsx';
 import { avisarCuentasCompletas } from '@core/layout/components/cuentasCompletas.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
@@ -30,7 +30,9 @@ const NUEVA = 'nueva';
  *
  * `sugerida` (20/11/2026): viene del banner «no hay cuentas disponibles
  * abiertas» — proveedor, lo que se le debe y la última cuenta bancaria que usó.
- * Arranca cargada con eso; se revisa y se guarda.
+ * Arranca cargada con eso; se revisa y se guarda. Desde el estado de cuenta
+ * (30/11/2026) trae además `saldo` y `enCuentas`: el importe se puede dejar,
+ * achicar o volver a lo que falta mandar (ver domain/cuentaDesdeSaldo.js).
  */
 export function CuentaDisponibleModal({ cuenta, sugerida, onChange }) {
   const { proveedores, act, closeModal, toast } = useProveedores();
@@ -65,7 +67,7 @@ export function CuentaDisponibleModal({ cuenta, sugerida, onChange }) {
     if (editando || !bancarias) return;
     /* La sugerida trae la última cuenta que usó el proveedor: si sigue en la
        ficha, esa; si ya no está, se carga de nuevo con su titular y alias. */
-    if (sugerida && Number(f.proveedorId) === sugerida.proveedorId) {
+    if (sugerida && Number(f.proveedorId) === sugerida.proveedorId && (sugerida.cuentaId || sugerida.cbuAlias)) {
       const misma = bancarias.find((b) => b.id === sugerida.cuentaId)
         ?? bancarias.find((b) => b.cbuAlias && b.cbuAlias === sugerida.cbuAlias);
       setF((x) => (misma
@@ -175,6 +177,19 @@ export function CuentaDisponibleModal({ cuenta, sugerida, onChange }) {
         <div className={s.field}>
           <label>A cubrir <span className={s.req}>*</span></label>
           <input type="number" min="0" step="0.01" value={f.importe} onChange={set('importe')} />
+          {!editando && sugerida?.saldo > 0 && Number(f.proveedorId) === sugerida.proveedorId && (
+            <div className={s.hint} style={{ margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>
+                Saldo de su cuenta: <strong>{money(sugerida.saldo)}</strong>
+                {sugerida.enCuentas > 0 && <> · ya hay <strong>{money(sugerida.enCuentas)}</strong> pedidos en cuentas disponibles abiertas</>}
+              </span>
+              {sugerida.importe > 0 && r2(f.importe) !== sugerida.importe && (
+                <Btn small onClick={() => setF((x) => ({ ...x, importe: String(sugerida.importe) }))}>
+                  {sugerida.enCuentas > 0 ? 'Poner lo que falta mandar' : 'Poner el saldo completo'}
+                </Btn>
+              )}
+            </div>
+          )}
           {congelada && (
             <div className={s.hint} style={{ margin: '4px 0 0' }}>
               {cuenta.pasado > 0

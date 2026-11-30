@@ -50,3 +50,15 @@ export function cubiertoALaCuenta(docs, saldoCuenta, clave) {
   }
   return { total, porDoc };
 }
+
+/**
+ * A QUÉ PAPELES FUE EL PAGO (30/11/2026, pedido del dueño): lo que dice su renglón en el estado de
+ * cuenta. Con un solo papel y el pago aplicado entero alcanza con nombrarlo (`importe: null`);
+ * partido entre varios, o con una parte todavía sin aplicar, cada papel lleva lo suyo.
+ * `destinos`: `[{ etiqueta, importe }]`, como los da la API.
+ */
+export function partesAplicadas(destinos, sinAplicar = 0) {
+  const lista = (destinos || []).filter((d) => d.importe > EPS);
+  const conImporte = lista.length > 1 || sinAplicar > EPS;
+  return lista.map((d) => ({ etiqueta: d.etiqueta, importe: conImporte ? r2(d.importe) : null }));
+}

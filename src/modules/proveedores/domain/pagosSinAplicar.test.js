@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cubiertoALaCuenta, repartirPago } from './pagosSinAplicar.js';
+import { cubiertoALaCuenta, partesAplicadas, repartirPago } from './pagosSinAplicar.js';
 
 /* El caso real de BRACEMA (17/11/2026). */
 const fc = (docId, fecha, saldo) => ({ tipo: 'comprobante', docId, fecha, saldo, etiqueta: `FC ${docId}` });
@@ -37,4 +37,21 @@ test('con saldo 0 la plata a favor cubre todas las facturas; con deuda, de la m�
   assert.equal(parte.porDoc.has('comprobante-1588'), false);
   assert.equal(cubiertoALaCuenta([f19], null, clave).total, 0);
   assert.equal(cubiertoALaCuenta([f19], 315009.94, clave).total, 0);
+});
+
+test('partesAplicadas: un solo papel y el pago aplicado entero → solo el nombre', () => {
+  assert.deepEqual(partesAplicadas([{ etiqueta: 'Liquidación X 0001-00000128', importe: 2410000 }], 0),
+    [{ etiqueta: 'Liquidación X 0001-00000128', importe: null }]);
+});
+
+test('partesAplicadas: partido entre dos papeles, o con resto sin aplicar → cada papel con su importe', () => {
+  assert.deepEqual(partesAplicadas([{ etiqueta: 'Factura A 1', importe: 1000 }, { etiqueta: 'Factura A 2', importe: 500.555 }], 0),
+    [{ etiqueta: 'Factura A 1', importe: 1000 }, { etiqueta: 'Factura A 2', importe: 500.56 }]);
+  assert.deepEqual(partesAplicadas([{ etiqueta: 'Factura A 1', importe: 1000 }], 250),
+    [{ etiqueta: 'Factura A 1', importe: 1000 }]);
+});
+
+test('partesAplicadas: sin nada aplicado no dice nada', () => {
+  assert.deepEqual(partesAplicadas([], 5000), []);
+  assert.deepEqual(partesAplicadas(undefined), []);
 });
