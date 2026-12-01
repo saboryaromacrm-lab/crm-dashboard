@@ -1414,6 +1414,8 @@ const facturarRemito = (remitoId, o) => _mutate(() => httpClient.post(`/comproba
 const facturasReferenciables = (proveedorId) => httpClient.get('/comprobantes/referenciables/' + proveedorId);
 /** Los fletes de un transporte que esperan la factura o el remito de este proveedor (0244). */
 const fletesSinPapel = (proveedorId) => httpClient.get('/comprobantes/fletes-sin-papel/' + proveedorId);
+/** El flete real del proveedor con IVA, de los últimos meses: la referencia del flete % de su formato de compra. */
+const fleteReal = (proveedorId) => httpClient.get('/comprobantes/flete-real/' + proveedorId);
 /** Las diferencias de entrega pendientes de un proveedor (0248): 'faltante' o 'sobrante'. */
 const diferenciasPendientes = (proveedorId, tipo) => httpClient.get(`/comprobantes/diferencias-pendientes?proveedorId=${proveedorId}&tipo=${tipo}`);
 /** Lo que llegó distinto de un papel y lo que cubrió de otros (0248). */
@@ -1701,7 +1703,7 @@ export const inventoryStore = {
   costoNeto, costoNetoEntry, costoPrecio, costoPrecioEntry, costosFormato, descuentoEfectivo, formatoActivo, preciosVenta, ventaFormato, precioBaseVenta, precioPaquete,
   precioFinal, redondearPrecio,
   crearComprobante, facturarRemito, anulacionComprobante, anularComprobante, getComprobante, asegurarComprobante, comprobantesDe, cuentaProveedor, saldoTotalProveedores,
-  facturasReferenciables, fletesSinPapel, fletesDelComprobante, diferenciasPendientes, diferenciasDelComprobante,
+  facturasReferenciables, fletesSinPapel, fleteReal, fletesDelComprobante, diferenciasPendientes, diferenciasDelComprobante,
   lecturasFactura, lecturaFactura, subirFactura, agregarPaginaFactura, borrarPaginaFactura,
   guardarLecturaFactura, descartarLecturaFactura, recuperarLecturaFactura, vincularLecturaFactura,
   papelFactura, iaFacturas, iaConfigFacturas, leerFacturasConIa, propuestaIa, elegirConIa, espacioFacturas, liberarFacturas,

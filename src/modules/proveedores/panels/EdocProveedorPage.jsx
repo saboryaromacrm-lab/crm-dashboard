@@ -117,14 +117,14 @@ const pctTxt = (n) => `${Number(n).toLocaleString('es-AR', { maximumFractionDigi
  * gris debajo de la factura, SOLO PARA MIRAR. Lo factura el transporte (es un
  * gasto en SU cuenta), así que acá no tiene debe, haber ni saldo. El % es contra
  * toda la entrega (los papeles del proveedor de ese día), el mismo de Gastos ›
- * Fletes. Va solo en pantalla: esta hoja no se imprime ni se le manda al proveedor.
+ * Fletes, y todo con IVA (1/12/2026, pedido del dueño). Va solo en pantalla: esta hoja no se imprime ni se le manda al proveedor.
  */
 function FleteDeLaEntrega({ f }) {
   const transportes = [...new Set(f.items.map((x) => x.transporte).filter(Boolean))].join(', ');
   const papeles = f.items.map((x) => [
     `${x.numero ? `FC ${x.numero}` : `Gasto #${x.gastoId}`} del ${fmtFecha(x.fecha)}`,
     x.concepto || null,
-    f.items.length > 1 ? money(x.neto) : null,
+    f.items.length > 1 ? money(x.monto) : null,
   ].filter(Boolean).join(' · ')).join(' + ');
   return (
     <tr className={s.muted} style={{ background: 'var(--crm-color-surface-2)' }}>
@@ -133,13 +133,13 @@ function FleteDeLaEntrega({ f }) {
       <td />
       <td colSpan={5}>
         <span title="Solo informativo: no suma ni resta a esta cuenta">🚚 Flete</span>{' '}
-        <strong>{money(f.neto)}</strong> sin IVA
+        <strong>{money(f.monto)}</strong> con IVA
         {f.pct != null && <> · <strong>{pctTxt(f.pct)}</strong> del pedido</>}
         <div className={s.hint} style={{ margin: 0 }}>
           {[
             transportes,
             papeles,
-            f.netoEntrega > 0 ? `pedido ${money(f.netoEntrega)} sin IVA` : null,
+            f.montoEntrega > 0 ? `pedido ${money(f.montoEntrega)} con IVA` : null,
             f.enCosto > 0 ? `en el costo: ${pctTxt(f.enCosto)}` : null,
           ].filter(Boolean).join(' · ')}
           {' — informativo: lo factura el transporte, no suma a esta cuenta'}
@@ -386,23 +386,29 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
           p.diasPago ? `a ${p.diasPago} días` : null,
           p.cuit ? `CUIT ${p.cuit}` : 'sin CUIT cargado',
         ].filter(Boolean).join(' · ')}
-        actions={(
-          <>
-            <Btn variant="btn-primary" onClick={() => abrirPago()}>Registrar un pago</Btn>
-            {d.saldo > EPS && can('proveedores.cuentas') && (
-              <Btn title="Abrir una cuenta disponible para que los clientes le transfieran lo que se le debe (todo o una parte)" onClick={mandarACuentas}>
-                A Cuentas disponibles
-              </Btn>
-            )}
-            {p.facturaMensual && <Btn onClick={() => openModal('facturasMes', { proveedorId, onDone: refrescar })}>Facturas del mes</Btn>}
-            <Btn onClick={() => openModal('ajuste', { proveedorId, saldo: d.saldo, comprometido, onDone: refrescar })}>+ Ajuste</Btn>
-            <Btn onClick={() => openModal('ficha', { proveedorId })}>Ver ficha</Btn>
-            {p.conciliadoHasta
-              ? <Btn onClick={desconciliar}>Quitar conciliación</Btn>
-              : <Btn onClick={conciliar}>Concilié con su resumen</Btn>}
-          </>
-        )}
       />
+
+      {/* LOS BOTONES EN SU PROPIA FILA (1/12/2026, pedido del dueño): al lado del nombre no
+          entran y caían pegados a las tarjetas. A la izquierda, lo que mueve plata; a la
+          derecha, lo de la cuenta. Angosto, cada grupo baja entero. */}
+      <div className={s['panel-actions']} style={{ justifyContent: 'space-between', margin: '12px 0 14px' }}>
+        <div className={s['panel-actions']}>
+          <Btn variant="btn-primary" onClick={() => abrirPago()}>Registrar un pago</Btn>
+          {d.saldo > EPS && can('proveedores.cuentas') && (
+            <Btn title="Abrir una cuenta disponible para que los clientes le transfieran lo que se le debe (todo o una parte)" onClick={mandarACuentas}>
+              A Cuentas disponibles
+            </Btn>
+          )}
+        </div>
+        <div className={s['panel-actions']}>
+          {p.facturaMensual && <Btn onClick={() => openModal('facturasMes', { proveedorId, onDone: refrescar })}>Facturas del mes</Btn>}
+          <Btn onClick={() => openModal('ajuste', { proveedorId, saldo: d.saldo, comprometido, onDone: refrescar })}>+ Ajuste</Btn>
+          <Btn onClick={() => openModal('ficha', { proveedorId })}>Ver ficha</Btn>
+          {p.conciliadoHasta
+            ? <Btn onClick={desconciliar}>Quitar conciliación</Btn>
+            : <Btn onClick={conciliar}>Concilié con su resumen</Btn>}
+        </div>
+      </div>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <Stat label="Saldo" value={money(d.saldo)} accent={d.saldo > EPS ? 'accent-red' : undefined} />

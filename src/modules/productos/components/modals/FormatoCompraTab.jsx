@@ -30,11 +30,12 @@
  *     no se tipean; el costo sigue siendo del bulto, así que el precio no
  *     cambia por declararlo — se ve además el costo por display.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { useProductos } from '../../context/ProductosContext.jsx';
 import { money, num } from '../../domain/format.js';
 import { displaysDe } from '../../domain/bulto.js';
+import { desvioDelFlete } from '../../domain/fleteReal.js';
 import { Btn, s } from '../ui.jsx';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
 
@@ -102,6 +103,56 @@ function CamposDisplay({ fila, set, disabled }) {
               onChange={(e) => conCuenta({ porDisplay: e.target.value })}
             />
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * CUÁNTO TIENE QUE RONDAR EL FLETE (30/11/2026, pedido del dueño): el flete real del
+ * proveedor, con IVA, de los fletes cargados en Gastos con «de quién trajo» (ver
+ * domain/fleteReal.js). Es una referencia: si no se puede leer (sin permiso, sin
+ * conexión), la línea no aparece y el formato se edita igual.
+ */
+function FleteReal({ proveedorId, flete }) {
+  const { store } = useProductos();
+  const [real, setReal] = useState(null);
+  useEffect(() => {
+    let vigente = true;
+    setReal(null);
+    if (proveedorId) store.fleteReal(proveedorId).then((r) => { if (vigente) setReal(r); }).catch(() => {});
+    return () => { vigente = false; };
+  }, [proveedorId, store]);
+  if (!real) return null;
+
+  const periodo = `últimos ${real.meses} meses`;
+  const enSusFormatos = real.enCosto && (
+    <> · sus productos cargan {num(real.enCosto.habitual, 2)} %
+      {real.enCosto.min !== real.enCosto.max && ` (de ${num(real.enCosto.min, 2)} a ${num(real.enCosto.max, 2)} %)`}</>
+  );
+  if (!real.renglones) {
+    return <div className={s.hint} style={{ margin: '6px 0 0' }}>Flete real: sin fletes cargados de este proveedor en los {periodo}{enSusFormatos}.</div>;
+  }
+  const desvio = desvioDelFlete(flete, real);
+  return (
+    <div className={s.hint} style={{ margin: '6px 0 0' }}>
+      {real.pctReal == null ? (
+        <>Flete real: {money(real.flete)} de flete con IVA en los {periodo}, sin compras para medirlo.</>
+      ) : (
+        <>
+          Flete real: <strong>{num(real.pctReal, 1)} %</strong> con IVA — {money(real.flete)} de flete sobre{' '}
+          {money(real.compras)} de compras, {periodo}, {real.entregas} entrega{real.entregas === 1 ? '' : 's'}
+          {real.base === 'periodo'
+            ? ' (aproximado: los fletes no dicen de qué factura son, se mide contra todo lo comprado)'
+            : real.sinPapel > 0 && ` (${real.sinPapel} flete${real.sinPapel === 1 ? '' : 's'} sin su factura no cuentan)`}
+        </>
+      )}
+      {enSusFormatos}.
+      {desvio?.lejos && (
+        <div style={{ color: 'var(--crm-color-danger)' }}>
+          Este formato carga {num(Number(flete) || 0, 2)} %: {num(Math.abs(desvio.puntos), 1)} puntos{' '}
+          {desvio.puntos > 0 ? 'más' : 'menos'} que el real.
         </div>
       )}
     </div>
@@ -278,6 +329,7 @@ function FormatoCard({ prod, fila, i, onChange, onQuitar, onActivar, proveedores
                     type="number" min="0" step="0.01" value={fila.flete} placeholder="0" disabled={!esAdmin}
                     onChange={(e) => set({ flete: e.target.value })}
                   />
+                  <FleteReal proveedorId={fila.proveedorId} flete={fila.flete} />
                 </div>
                 <div className={s.field}>
                   <label>Sin factura %</label>

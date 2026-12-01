@@ -43,7 +43,7 @@ export function FletesSinPapel({ proveedorId, puntoVenta, numero, onChange }) {
         Tildá el que trajo <strong>esta</strong> mercadería: queda vinculado y se ve lo que costó traerla.
         {lista.some((f) => coincideNumero(f.referencia, puntoVenta, numero)) && ' El que tiene este número ya viene tildado.'}
       </div>
-      <Table cols={[{ h: 'Es este' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'Número que dejó' }, { h: 'Sin IVA', num: true }]}>
+      <Table cols={[{ h: 'Es este' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'Número que dejó' }, { h: 'Con IVA', num: true }]}>
         {lista.map((f) => (
           <tr key={f.id}>
             <td style={{ width: 60 }}>
@@ -58,7 +58,7 @@ export function FletesSinPapel({ proveedorId, puntoVenta, numero, onChange }) {
             </td>
             <td>{f.concepto}</td>
             <td>{f.referencia || <span className={s.muted}>—</span>}</td>
-            <td className={s.num}>{money(f.neto)}</td>
+            <td className={s.num}>{money(f.monto)}</td>
           </tr>
         ))}
       </Table>
@@ -70,6 +70,7 @@ export function FletesSinPapel({ proveedorId, puntoVenta, numero, onChange }) {
  * EL FLETE DE UN COMPROBANTE YA CARGADO (0244), en su detalle: lo que costó traer esa
  * entrega. El % va contra la entrega entera (este papel y los otros del proveedor de ese
  * día): el mitad y mitad manda la factura A y la liquidación juntas, y el flete trae las dos.
+ * Todo con IVA (1/12/2026, pedido del dueño).
  */
 export function FleteDelComprobante({ id }) {
   const { store } = useProductos();
@@ -84,14 +85,14 @@ export function FleteDelComprobante({ id }) {
 
   const fletes = datos?.fletes ?? [];
   if (!fletes.length) return null;
-  const total = fletes.reduce((a, f) => a + f.neto, 0);
-  const neto = datos.netoEntrega;
-  const pct = (n) => (neto > 0 ? `${(n / neto * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %` : '—');
-  const deQue = datos.papelesEntrega > 1 ? `la entrega (${datos.papelesEntrega} papeles del día, neto ${money(neto)})` : 'este papel';
+  const total = fletes.reduce((a, f) => a + f.monto, 0);
+  const entrega = datos.montoEntrega;
+  const pct = (n) => (entrega > 0 ? `${(n / entrega * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %` : '—');
+  const deQue = datos.papelesEntrega > 1 ? `la entrega (${datos.papelesEntrega} papeles del día, ${money(entrega)} con IVA)` : 'este papel';
   return (
     <>
-      <h3 className={s['card-title']}>Flete · {money(total)} sin IVA ({pct(total)} de {deQue})</h3>
-      <Table cols={[{ h: 'Transporte' }, { h: 'Renglón' }, { h: 'Sin IVA', num: true }, { h: '%', num: true }]}>
+      <h3 className={s['card-title']}>Flete · {money(total)} con IVA ({pct(total)} de {deQue})</h3>
+      <Table cols={[{ h: 'Transporte' }, { h: 'Renglón' }, { h: 'Con IVA', num: true }, { h: '%', num: true }]}>
         {fletes.map((f) => (
           <tr key={f.id}>
             <td>
@@ -99,8 +100,8 @@ export function FleteDelComprobante({ id }) {
               <div className={s.hint} style={{ margin: 0 }}>{fmtFecha(f.fecha)}{f.numero ? ` · ${f.letra} ${f.numero}` : ''}</div>
             </td>
             <td>{f.concepto}</td>
-            <td className={s.num}>{money(f.neto)}</td>
-            <td className={s.num}>{pct(f.neto)}</td>
+            <td className={s.num}>{money(f.monto)}</td>
+            <td className={s.num}>{pct(f.monto)}</td>
           </tr>
         ))}
       </Table>

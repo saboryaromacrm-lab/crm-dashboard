@@ -82,8 +82,8 @@ export function FletesPanel() {
       )}
 
       <div className={s.stats}>
-        <Stat label="Flete de mercadería" value={money(totalFlete)} nota="sin IVA, en el período" />
-        <Stat label="Otra cosa" value={money(data?.otros?.neto ?? 0)} nota={`${data?.otros?.renglones ?? 0} renglón(es)`} />
+        <Stat label="Flete de mercadería" value={money(totalFlete)} nota="con IVA, en el período" />
+        <Stat label="Otra cosa" value={money(data?.otros?.monto ?? 0)} nota={`${data?.otros?.renglones ?? 0} renglón(es)`} />
         <Stat label="Esperan su factura o remito" value={sinPapel} accent={sinPapel ? 'accent-amber' : undefined} nota="se vinculan al cargarlo en Compras" />
         <Stat label="Cargas viejas sin asignar" value={sinAsignar.length} accent={sinAsignar.length ? 'accent-amber' : undefined} />
       </div>
@@ -132,13 +132,13 @@ export function FletesPanel() {
           <tr className={s.clickable} onClick={() => setFoco(foco === 'otro' ? null : 'otro')}>
             <td><span className={s.muted}>Otra cosa (no es de un proveedor)</span></td>
             <td className={s.num}>{data.otros.renglones}</td>
-            <td className={s.num}>{money(data.otros.neto)}</td>
+            <td className={s.num}>{money(data.otros.monto)}</td>
             <td /><td /><td /><td />
           </tr>
         )}
       </Table>
       <div className={s.hint}>
-        «Flete real» = lo pagado al transporte por traer su mercadería ÷ el neto de esa entrega (los dos sin IVA). La entrega es
+        «Flete real» = lo pagado al transporte por traer su mercadería ÷ lo que vale esa entrega (los dos con IVA; la liquidación entra por lo que se paga). La entrega es
         el papel vinculado y los otros del proveedor de ese día: el mitad y mitad manda la factura A y la liquidación juntas. Si ningún flete está vinculado a su papel, se compara con lo comprado en el período: es una aproximación.
         «En el costo» es el flete % de sus formatos de compra: si el real es más, sus productos se venden con un costo más bajo que el de
         verdad. Clic en un proveedor para ver sus renglones.
@@ -148,7 +148,7 @@ export function FletesPanel() {
         Renglones{foco === 'otro' ? ' · otra cosa' : foco ? ` · ${proveedores.find((p) => p.id === foco)?.nombre ?? ''}` : ''}
       </div>
       <Table
-        cols={[{ h: 'Fecha' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'De' }, { h: 'Su factura o remito' }, { h: 'Sin IVA', num: true }]}
+        cols={[{ h: 'Fecha' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'De' }, { h: 'Su factura o remito' }, { h: 'Con IVA', num: true }]}
         empty={loading ? 'Cargando…' : 'Sin renglones.'}
       >
         {detalle.map((d) => (
@@ -164,7 +164,7 @@ export function FletesPanel() {
                     {etiquetaPapel(d.papel, TIPOS_COMPROBANTE)}
                     {d.papel.pct != null && (
                       <div className={s.hint} style={{ margin: 0 }}>
-                        {pct(d.papel.pct)} de {d.papel.papelesEntrega > 1 ? `la entrega (${d.papel.papelesEntrega} papeles del día)` : 'su neto'}
+                        {pct(d.papel.pct)} de {d.papel.papelesEntrega > 1 ? `la entrega (${d.papel.papelesEntrega} papeles del día)` : 'su papel'}
                       </div>
                     )}
                   </>
@@ -173,7 +173,7 @@ export function FletesPanel() {
                   ? <span style={{ color: 'var(--crm-color-warning)' }}>Sin cargar todavía{d.referencia ? ` (nº ${d.referencia})` : ''}</span>
                   : <span className={s.muted}>—</span>}
             </td>
-            <td className={s.num}>{money(d.neto)}</td>
+            <td className={s.num}>{money(d.monto)}</td>
           </tr>
         ))}
       </Table>
@@ -192,7 +192,7 @@ export function FletesPanel() {
             )}
           </div>
           <Table
-            cols={[{ h: 'Fecha' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'Sin IVA', num: true }, { h: 'Sugerido' }, { h: '', cls: 'actions-col' }]}
+            cols={[{ h: 'Fecha' }, { h: 'Transporte' }, { h: 'Renglón' }, { h: 'Con IVA', num: true }, { h: 'Sugerido' }, { h: '', cls: 'actions-col' }]}
             empty=""
           >
             {sinAsignar.map((x) => {
@@ -202,7 +202,7 @@ export function FletesPanel() {
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtFecha(x.fecha)}</td>
                   <td>{x.transporte}{x.numero && <div className={s.hint} style={{ margin: 0 }}>{x.numero}</div>}</td>
                   <td>{x.concepto}</td>
-                  <td className={s.num}>{money(x.neto)}</td>
+                  <td className={s.num}>{money(x.monto)}</td>
                   <td>
                     {x.sugerido ? (
                       <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
