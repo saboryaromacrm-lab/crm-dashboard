@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { antiguedad, conSigno, estadoCuadre, lecturaDiferencia, saldoViejo } from './plata.js';
+import { antiguedad, conSigno, diaCorto, estadoCuadre, lecturaDiferencia, mesCorrido, mesesParaElegir, nombreMes, saldoViejo } from './plata.js';
 
 test('el cuadre del efectivo: cierra, sobra o falta', () => {
   assert.equal(estadoCuadre(0).tono, 'ok');
@@ -30,4 +30,16 @@ test('signo explícito', () => {
   assert.equal(conSigno(10, f), '+$10');
   assert.equal(conSigno(-10, f), '−$10');
   assert.equal(conSigno(0, f), '$0');
+});
+
+test('los meses para elegir: el en curso y los anteriores, cruzando el año', () => {
+  const m = mesesParaElegir('2026-12-02', 12);
+  assert.equal(m.length, 13);
+  assert.deepEqual(m[0], { mes: '2026-12', texto: 'diciembre 2026 (en curso)' });
+  assert.deepEqual(m[1], { mes: '2026-11', texto: 'noviembre 2026' });
+  assert.equal(m[12].mes, '2025-12');
+  assert.equal(mesCorrido('2027-01-15', -1), '2026-12');
+  assert.equal(mesCorrido('2026-12-31', 1), '2027-01');
+  assert.equal(nombreMes('2026-10'), 'octubre 2026');
+  assert.equal(diaCorto('2026-10-31'), '31/10');
 });

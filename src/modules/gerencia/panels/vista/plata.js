@@ -38,3 +38,35 @@ export const saldoViejo = (instante, ahora = new Date()) => !!instante && (new D
 
 /** Signo explícito para las diferencias: «+$1.000» / «−$1.000». */
 export const conSigno = (v, fmt) => `${v > 0.004 ? '+' : v < -0.004 ? '−' : ''}${fmt(Math.abs(Number(v) || 0))}`;
+
+/* ---------------------------- ¿Cómo terminé el mes? ---------------------------- */
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** «noviembre 2026» para 'AAAA-MM'. */
+export function nombreMes(mes) {
+  const [a, m] = String(mes ?? '').split('-').map(Number);
+  return MESES[m - 1] ? `${MESES[m - 1]} ${a}` : String(mes ?? '');
+}
+
+/** 'AAAA-MM' de un día 'AAAA-MM-DD', corrido `n` meses (negativo: para atrás). */
+export function mesCorrido(dia, n = 0) {
+  const [a, m] = String(dia).split('-').map(Number);
+  const t = a * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Los meses que se pueden elegir, del más nuevo al más viejo: el que está en
+ * curso (termina «ahora») y los `cuantos` anteriores. Arranca en el pasado,
+ * que es el que se mira para saber cómo terminó.
+ */
+export function mesesParaElegir(hoy, cuantos = 12) {
+  return Array.from({ length: cuantos + 1 }, (_, i) => {
+    const mes = mesCorrido(hoy, -i);
+    return { mes, texto: i === 0 ? `${nombreMes(mes)} (en curso)` : nombreMes(mes) };
+  });
+}
+
+/** «31/10» de un día 'AAAA-MM-DD'. */
+export const diaCorto = (dia) => (dia ? `${dia.slice(8, 10)}/${dia.slice(5, 7)}` : '');

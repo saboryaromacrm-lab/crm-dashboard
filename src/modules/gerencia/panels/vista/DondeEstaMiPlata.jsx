@@ -30,7 +30,7 @@ import { useSegundaConfirmacion, AvisoSegundaConfirmacion, textoBoton } from '@m
 import { Aviso, Bloque, Cargando, Grilla, Tile, Tiles } from '../metricas/piezas.jsx';
 import { PRESETS, rangoDe } from '../metricas/formato.js';
 import { fechaCorta, fechaHora, fechaIso } from '../cashflow/formato.js';
-import { antiguedad, conSigno, estadoCuadre, lecturaDiferencia, saldoViejo } from './plata.js';
+import { antiguedad, conSigno, diaCorto, estadoCuadre, lecturaDiferencia, mesCorrido, mesesParaElegir, nombreMes, saldoViejo } from './plata.js';
 
 const pesos = (v) => money(Math.round((Number(v) || 0) * 100) / 100);
 const COLOR = { ok: 'var(--crm-color-success)', warn: 'var(--crm-color-warning, #b45309)', danger: 'var(--crm-color-danger)' };
@@ -127,7 +127,9 @@ function Cuentas({ cuentas, mp, onCargar }) {
             </div>
             {c.ultimo ? (
               <div className={s.hint} style={{ margin: 0, color: viejo ? COLOR.warn : undefined }}>
-                Cargaste {pesos(c.ultimo.saldo)} {antiguedad(c.ultimo.fecha)} ({fechaHora(c.ultimo.fecha)})
+                {c.ultimo.alCierre
+                  ? `Cargaste ${pesos(c.ultimo.saldo)} al cierre del ${fechaCorta(c.ultimo.fecha)}`
+                  : `Cargaste ${pesos(c.ultimo.saldo)} ${antiguedad(c.ultimo.fecha)} (${fechaHora(c.ultimo.fecha)})`}
                 {c.desdeUltimo && (c.desdeUltimo.entro || c.desdeUltimo.salio) ? ` · desde entonces entró ${pesos(c.desdeUltimo.entro)} y se pagó ${pesos(c.desdeUltimo.salio)} desde esta cuenta` : ' · desde entonces el ERP no registró movimientos de esta cuenta'}
                 {viejo ? ' · es viejo: cargalo de nuevo para que el número sirva' : ''}
               </div>
@@ -190,7 +192,11 @@ function Deudas({ debes, teDeben }) {
  * Cargar el saldo de una cuenta
  * ========================================================================== */
 
-function CargarSaldoModal({ cuenta, mpConectada, onCerrar, onHecho }) {
+/**
+ * Cargar el saldo de una cuenta: el de AHORA (mirando la app) o, con `dia`, el
+ * del CIERRE de un día ya pasado (mirando el resumen), para cerrar un mes.
+ */
+function CargarSaldoModal({ cuenta, mpConectada, dia = null, onCerrar, onHecho }) {
   const [saldo, setSaldo] = useState('');
   const [nota, setNota] = useState('');
   const [esMp, setEsMp] = useState(!!cuenta.esMercadoPago);
@@ -200,20 +206,20 @@ function CargarSaldoModal({ cuenta, mpConectada, onCerrar, onHecho }) {
   const guardar = () => sc.clic(
     () => {
       setError('');
-      if (saldo === '' || !Number.isFinite(importe)) { setError('Escribí el saldo que ves en la app (puede ser 0 o negativo).'); return false; }
+      if (saldo === '' || !Number.isFinite(importe)) { setError(dia ? 'Escribí el saldo que dice el resumen al final de ese día (puede ser 0 o negativo).' : 'Escribí el saldo que ves en la app (puede ser 0 o negativo).'); return false; }
       return true;
     },
     async () => {
       try {
-        const r = await httpClient.post('/gerencia/plata/saldos', { cuentaPropiaId: cuenta.id, saldo: importe, nota, esMercadoPago: esMp, confirmado: true });
+        const r = await httpClient.post('/gerencia/plata/saldos', { cuentaPropiaId: cuenta.id, saldo: importe, nota, esMercadoPago: esMp, confirmado: true, ...(dia ? { dia } : {}) });
         onHecho(r);
       } catch (e) { setError(errorMsg(e)); }
     },
   );
   return (
     <ModalShell
-      title={`Saldo de ${cuenta.nombre}`}
-      subtitle="Lo que ves ahora en la app del banco o de Mercado Pago"
+      title={dia ? `Saldo de ${cuenta.nombre} al cierre del ${diaCorto(dia)}` : `Saldo de ${cuenta.nombre}`}
+      subtitle={dia ? 'Lo que dice el resumen del banco (o de Mercado Pago) al final de ese día' : 'Lo que ves ahora en la app del banco o de Mercado Pago'}
       onClose={onCerrar}
       footer={[
         { texto: 'Cancelar', onClick: onCerrar },
@@ -222,7 +228,7 @@ function CargarSaldoModal({ cuenta, mpConectada, onCerrar, onHecho }) {
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className={s['mini-label']}>Saldo de ahora</span>
+          <span className={s['mini-label']}>{dia ? `Saldo al final del ${diaCorto(dia)}` : 'Saldo de ahora'}</span>
           <input id="plata-saldo" type="number" step="0.01" inputMode="decimal" value={saldo} onChange={(e) => setSaldo(e.target.value)} placeholder="0" autoFocus />
         </label>
         {(esMp || !mpConectada) && (
@@ -233,7 +239,12 @@ function CargarSaldoModal({ cuenta, mpConectada, onCerrar, onHecho }) {
         )}
         {esMp && (
           <Aviso tono="info">
-            En Mercado Pago cargá el <strong>dinero disponible más lo que tengas apartado en reservas</strong>, <strong>sin</strong> lo que está «a liberar»: eso el ERP lo sabe y lo suma aparte.
+            En Mercado Pago cargá el <strong>dinero disponible más lo que tengas apartado en reservas</strong>{dia ? ' al final de ese día' : ''}, <strong>sin</strong> lo que está «a liberar»: eso el ERP lo sabe y lo suma aparte.
+          </Aviso>
+        )}
+        {dia && (
+          <Aviso tono="info">
+            Todo lo que se pagó o cobró desde esta cuenta el {diaCorto(dia)} ya está adentro de ese saldo, aunque lo hayas cargado en el ERP después.
           </Aviso>
         )}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -241,8 +252,8 @@ function CargarSaldoModal({ cuenta, mpConectada, onCerrar, onHecho }) {
           <input id="plata-nota" type="text" maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej.: después de pagar sueldos" />
         </label>
         <AvisoSegundaConfirmacion {...sc}>
-          Guardás <strong>{pesos(importe || 0)}</strong> como el saldo de <strong>{cuenta.nombre}</strong> en este momento.
-          {cuenta.estimado != null ? <> El ERP calculaba <strong>{pesos(cuenta.estimado)}</strong>: la diferencia ({conSigno((importe || 0) - cuenta.estimado, pesos)}) queda registrada como plata que se movió por fuera del ERP.</> : ' Es el primero: desde acá el ERP empieza a seguir esta cuenta.'}
+          Guardás <strong>{pesos(importe || 0)}</strong> como el saldo de <strong>{cuenta.nombre}</strong> {dia ? <>al cierre del <strong>{diaCorto(dia)}</strong></> : 'en este momento'}.
+          {cuenta.estimado != null ? <> El ERP calculaba <strong>{pesos(cuenta.estimado)}</strong>: la diferencia ({conSigno((importe || 0) - cuenta.estimado, pesos)}) queda registrada como plata que se movió por fuera del ERP.</> : dia ? ' Antes de ese día no había saldo cargado: desde acá el ERP sigue esta cuenta.' : ' Es el primero: desde acá el ERP empieza a seguir esta cuenta.'}
         </AvisoSegundaConfirmacion>
         {error && <Aviso tono="warn">{error}</Aviso>}
       </div>
@@ -368,10 +379,179 @@ const NO_SABE = [
 ];
 
 /* ============================================================================
+ * ¿Cómo terminé el mes? (2/12/2026)
+ * ========================================================================== */
+
+/** Un importe de la foto, o «no se sabe» si esa punta no lo tiene. */
+const celda = (v) => (v == null ? <span className={s.hint} style={{ margin: 0 }}>no se sabe</span> : pesos(v));
+const celdaCambio = (a, b) => (a == null || b == null ? '' : conSigno(b - a, pesos));
+
+/** Una fila «concepto · al empezar · al cerrar · cambio». */
+function FilaMes({ texto, inicio, fin, detalle, fuerte, sangria, accion }) {
+  const num = { textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', verticalAlign: 'top', fontWeight: fuerte ? 700 : 400 };
+  return (
+    <tr>
+      <td style={{ paddingLeft: sangria ? 18 : undefined }}>
+        <div style={{ fontWeight: fuerte ? 700 : 400 }}>{texto}</div>
+        {detalle && <div className={s.hint} style={{ margin: 0 }}>{detalle}</div>}
+        {accion}
+      </td>
+      <td style={num}>{celda(inicio)}</td>
+      <td style={num}>{celda(fin)}</td>
+      <td style={{ ...num, color: 'var(--crm-color-text-secondary)' }}>{celdaCambio(inicio, fin)}</td>
+    </tr>
+  );
+}
+
+/** El cambio de un tile: «al empezar $X · +$Y», o por qué no se compara. */
+function detalleCambio(inicio, cambio, dia) {
+  if (cambio == null) return `al empezar (${diaCorto(dia)}): ${inicio == null ? 'no se sabe' : pesos(inicio)} · no se compara: falta un dato`;
+  return `al empezar (${diaCorto(dia)}): ${pesos(inicio)} · cambió ${conSigno(cambio, pesos)}`;
+}
+
+function CierreDelMes({ mes, setMes, hoy, onCargarSaldo, version }) {
+  const { data: d, loading, error } = useResource(`plata-mes:${mes}:${version}`, () => httpClient.get(`/gerencia/plata/mes?mes=${mes}`));
+  const opciones = mesesParaElegir(hoy || fechaIsoHoy());
+  const selector = (
+    <select id="plata-mes" className={s['select-inline']} value={mes} onChange={(e) => setMes(e.target.value)} aria-label="Mes">
+      {opciones.map((o) => <option key={o.mes} value={o.mes}>{o.texto}</option>)}
+    </select>
+  );
+  const i = d?.inicio, f = d?.fin;
+  const diaIni = d?.cierreAnterior, diaFin = d?.hasta;
+  const cuentasIds = i && f ? [...new Set([...i.cuentas, ...f.cuentas].map((c) => c.id))] : [];
+  const deCuenta = (foto, id) => foto.cuentas.find((c) => c.id === id);
+  const botonCarga = (cuenta, dia) => (
+    <Btn small onClick={() => onCargarSaldo({ id: cuenta.id, nombre: cuenta.nombre, esMercadoPago: cuenta.esMercadoPago, estimado: cuenta.estimado }, dia)}>
+      Cargar el saldo al {diaCorto(dia)}
+    </Btn>
+  );
+  return (
+    <>
+      <Bloque
+        titulo={`¿Cómo terminé ${nombreMes(mes)}?`}
+        sub={d?.enCurso
+          ? 'El mes todavía no terminó: «al cerrar» es ahora. Al empezar es el cierre del último día del mes anterior.'
+          : 'Dos fotos con la misma regla: al cierre del último día del mes anterior y al cierre del último día del mes.'}
+        acciones={selector}
+      >
+        {error && <Aviso tono="warn">No se pudo cargar: {String(error)}</Aviso>}
+        {loading && !d && <Cargando />}
+        {d && (
+          <>
+            <Tiles>
+              <Tile label={`Tenés al ${d.enCurso ? 'día de hoy' : diaCorto(diaFin)}`} valor={pesos(f.tenes)} detalle={detalleCambio(i.tenes, d.cambio.tenes, diaIni)} alerta={!f.completa} />
+              <Tile label="Te deben" valor={pesos(f.teDeben)} detalle={detalleCambio(i.teDeben, d.cambio.teDeben, diaIni)} />
+              <Tile label="Debés" valor={pesos(f.debesTotal)} detalle={detalleCambio(i.debesTotal, d.cambio.debes, diaIni)} />
+              <Tile label="Posición" valor={pesos(f.posicion)} detalle={detalleCambio(i.posicion, d.cambio.posicion, diaIni)} alerta={f.posicion < 0 || !f.completa} />
+            </Tiles>
+            {f.faltan.map((t) => <Aviso key={`f-${t}`} tono="warn">Al cerrar: {t}</Aviso>)}
+            {i.faltan.filter((t) => !f.faltan.includes(t)).map((t) => <Aviso key={`i-${t}`} tono="warn">Al empezar: {t}</Aviso>)}
+            <QueEs titulo="¿Cómo se arma y qué tan exacto es?">
+              <p style={{ margin: '0 0 6px' }}>El efectivo, lo que te deben y lo que debés se arman con los movimientos cargados hasta el cierre de ese día: si después cargás una factura o un pago con fecha de ese mes, el cierre cambia (es lo correcto: el número se corrige).</p>
+              <p style={{ margin: '0 0 6px' }}>El saldo de un banco el ERP no lo sabe: sale del último saldo que cargaste antes de ese día, más lo que el ERP sabe que entró y salió. Para que el cierre sea exacto, cargá el saldo que dice el resumen al final del último día del mes.</p>
+              <p style={{ margin: 0 }}>La mercadería en stock no está: es plata, pero hay que venderla.</p>
+            </QueEs>
+          </>
+        )}
+      </Bloque>
+
+      {d && (
+        <Bloque titulo="Al empezar y al cerrar" sub={`Cierre del ${diaCorto(diaIni)} contra ${d.enCurso ? 'ahora' : `cierre del ${diaCorto(diaFin)}`}.`}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className={s.table} style={{ fontSize: 13, width: '100%' }}>
+              <thead>
+                <tr>
+                  <th />
+                  <th style={{ textAlign: 'right' }}>Al empezar ({diaCorto(diaIni)})</th>
+                  <th style={{ textAlign: 'right' }}>{d.enCurso ? 'Ahora' : `Al cerrar (${diaCorto(diaFin)})`}</th>
+                  <th style={{ textAlign: 'right' }}>Cambio</th>
+                </tr>
+              </thead>
+              <tbody>
+                <FilaMes texto="Caja central (Cash Flow)" inicio={i.efectivo?.central} fin={f.efectivo?.central} sangria />
+                <FilaMes texto="Sobres sin controlar" inicio={i.efectivo?.transito} fin={f.efectivo?.transito} sangria />
+                <FilaMes texto="Cajas abiertas de los locales" inicio={i.efectivo?.cajas} fin={f.efectivo?.cajas} sangria />
+                <FilaMes texto="Fondos guardados en los locales cerrados" inicio={i.efectivo?.fondos} fin={f.efectivo?.fondos} sangria />
+                <FilaMes texto="Efectivo" inicio={i.efectivo?.total} fin={f.efectivo?.total} fuerte />
+                {cuentasIds.map((id) => {
+                  const ci = deCuenta(i, id), cf = deCuenta(f, id);
+                  const c = cf ?? ci;
+                  /* Exacto = hay un saldo cargado al cierre de ESE día; si no, se ofrece cargarlo. */
+                  const exacto = (x, dia) => !!x?.base?.alCierre && x.base.dia === dia;
+                  const faltaIni = !exacto(ci, diaIni);
+                  const faltaFin = !d.enCurso && !exacto(cf, diaFin);
+                  return (
+                    <FilaMes
+                      key={id} sangria
+                      texto={c.nombre}
+                      inicio={ci?.estimado} fin={cf?.estimado}
+                      detalle={cf?.base ? `desde el saldo ${cf.base.alCierre ? 'al cierre del' : 'cargado el'} ${diaCorto(cf.base.dia)}: ${pesos(cf.base.saldo)}${cf.entro || cf.salio ? ` · después entró ${pesos(cf.entro)} y se pagó ${pesos(cf.salio)}` : ''}` : 'sin saldo cargado antes del cierre'}
+                      accion={(faltaIni || faltaFin) && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                          {faltaIni && botonCarga({ ...c, estimado: ci?.estimado ?? null }, diaIni)}
+                          {faltaFin && botonCarga({ ...c, estimado: cf?.estimado ?? null }, diaFin)}
+                        </div>
+                      )}
+                    />
+                  );
+                })}
+                {f.mp.conectada && <FilaMes texto="Mercado Pago · a liberar" inicio={i.mp.sabe ? i.mp.aLiberar : null} fin={f.mp.sabe ? f.mp.aLiberar : null} sangria />}
+                <FilaMes texto="Tenés" inicio={i.completa ? i.tenes : null} fin={f.completa ? f.tenes : null} fuerte
+                  detalle={!i.completa || !f.completa ? `con lo que se sabe: ${pesos(i.tenes)} → ${pesos(f.tenes)}` : ''} />
+                <FilaMes texto="Te deben los clientes" inicio={i.teDeben} fin={f.teDeben} fuerte />
+                <FilaMes texto="Le debés a proveedores" inicio={i.debes.proveedores} fin={f.debes.proveedores} sangria
+                  detalle={f.debes.aFavor > 0 ? `y tenés ${pesos(f.debes.aFavor)} a favor con otros al cerrar` : ''} />
+                <FilaMes texto="Gastos impagos (sin proveedor de mercadería)" inicio={i.debes.gastosSinVitrina} fin={f.debes.gastosSinVitrina} sangria />
+                {(i.debes.echeqsTerceros.total > 0 || f.debes.echeqsTerceros.total > 0) && (
+                  <FilaMes texto="Echeqs a terceros por debitar" inicio={i.debes.echeqsTerceros.total} fin={f.debes.echeqsTerceros.total} sangria />
+                )}
+                <FilaMes texto="Debés" inicio={i.debesTotal} fin={f.debesTotal} fuerte />
+                <FilaMes texto="Posición (tenés + te deben − debés)" inicio={i.completa ? i.posicion : null} fin={f.completa ? f.posicion : null} fuerte
+                  detalle={!i.completa || !f.completa ? `con lo que se sabe: ${pesos(i.posicion)} → ${pesos(f.posicion)}` : ''} />
+              </tbody>
+            </table>
+          </div>
+          {f.debes.deudores.length > 0 && (
+            <details style={{ fontSize: 13 }}>
+              <summary style={{ cursor: 'pointer', width: 'fit-content' }}>A quién le debías al cerrar</summary>
+              <TablaPlata>
+                {f.debes.deudores.map((x) => <Fila key={x.nombre} texto={x.nombre} importe={pesos(x.saldo)} sangria />)}
+              </TablaPlata>
+            </details>
+          )}
+        </Bloque>
+      )}
+
+      {d && (
+        <Bloque titulo={`Lo que entró y lo que salió en ${nombreMes(mes)}`} sub="Cada peso una vez: lo cobrado (no lo vendido en cuenta corriente) y lo pagado (no lo que se debe).">
+          <Periodo p={d.periodo} />
+        </Bloque>
+      )}
+      {d && (
+        <>
+          <div className={cx(s['card-title'])} style={{ margin: '4px 0 -6px' }}>¿Se perdió plata en {nombreMes(mes)}?</div>
+          <Controles p={d.periodo} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Hoy en Argentina, 'AAAA-MM-DD' (por si la respuesta todavía no llegó). */
+function fechaIsoHoy() {
+  return new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+}
+
+/* ============================================================================
  * La sección
  * ========================================================================== */
 
 export function DondeEstaMiPlata() {
+  /* «Ahora» o «Cierre de un mes» (2/12/2026): el mes arranca en el anterior, que es el que ya terminó. */
+  const [vista, setVista] = useState('ahora');
+  const [mes, setMes] = useState(() => mesCorrido(fechaIsoHoy(), -1));
+  const [versionMes, setVersionMes] = useState(0);
   const [preset, setPreset] = useState('mes');
   const [rango, setRango] = useState(() => rangoDe('mes'));
   const [cargando, setCargando] = useState(null);
@@ -381,8 +561,56 @@ export function DondeEstaMiPlata() {
   const elegir = (k) => { setPreset(k); if (k !== 'otro') setRango(rangoDe(k)); };
   const f = data?.foto;
 
+  const selectorVista = (
+    <div role="group" aria-label="Qué mirar" style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+      {[['ahora', 'Ahora'], ['mes', 'Cierre de un mes']].map(([k, t]) => (
+        <button key={k} type="button" onClick={() => { setAviso(''); setVista(k); }} aria-pressed={vista === k} className={cx(s.btn, vista === k ? s['btn-primary'] : s['btn-ghost'])}>
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+
+  const modal = cargando && (
+    <CargarSaldoModal
+      cuenta={cargando.cuenta}
+      dia={cargando.dia}
+      mpConectada={!!f?.mp.conectada}
+      onCerrar={() => setCargando(null)}
+      onHecho={(r) => {
+        const al = cargando.dia ? ` al cierre del ${diaCorto(cargando.dia)}` : '';
+        setCargando(null);
+        setAviso(r.diferencia == null
+          ? `Saldo${al} guardado: ${pesos(r.saldo)}. Desde ahí el ERP sigue esta cuenta.`
+          : `Saldo${al} guardado: ${pesos(r.saldo)}. El ERP calculaba ${pesos(r.estimado)}: diferencia ${conSigno(r.diferencia, pesos)}.`);
+        reload();
+        setVersionMes((v) => v + 1);
+      }}
+    />
+  );
+
+  if (vista === 'mes') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {selectorVista}
+        {aviso && <Aviso tono="ok">{aviso}</Aviso>}
+        <CierreDelMes
+          mes={mes} setMes={setMes} hoy={data?.hoy} version={versionMes}
+          onCargarSaldo={(cuenta, dia) => { setAviso(''); setCargando({ cuenta, dia }); }}
+        />
+        <Bloque titulo="Lo que este resumen no sabe" sub="Para que ningún número se lea de más.">
+          <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, lineHeight: 1.45 }}>
+            {NO_SABE.map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </Bloque>
+        {modal}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {selectorVista}
       <Bloque
         titulo="¿Dónde estoy parado? · ahora"
         sub="Toda tu plata, física y digital, lo que debés y lo que te deben. Cada número dice de dónde sale y qué no sabe."
@@ -411,7 +639,7 @@ export function DondeEstaMiPlata() {
       {f && (
         <Grilla>
           <Efectivo ef={f.efectivo} />
-          <Cuentas cuentas={f.cuentas} mp={f.mp} onCargar={(c) => { setAviso(''); setCargando(c); }} />
+          <Cuentas cuentas={f.cuentas} mp={f.mp} onCargar={(c) => { setAviso(''); setCargando({ cuenta: c, dia: null }); }} />
           <Deudas debes={f.debes} teDeben={f.teDeben} />
         </Grilla>
       )}
@@ -451,20 +679,7 @@ export function DondeEstaMiPlata() {
         </Bloque>
       )}
 
-      {cargando && (
-        <CargarSaldoModal
-          cuenta={cargando}
-          mpConectada={!!f?.mp.conectada}
-          onCerrar={() => setCargando(null)}
-          onHecho={(r) => {
-            setCargando(null);
-            setAviso(r.diferencia == null
-              ? `Saldo guardado: ${pesos(r.saldo)}. Desde ahora el ERP sigue esta cuenta.`
-              : `Saldo guardado: ${pesos(r.saldo)}. El ERP calculaba ${pesos(r.estimado)}: diferencia ${conSigno(r.diferencia, pesos)}.`);
-            reload();
-          }}
-        />
-      )}
+      {modal}
     </div>
   );
 }
