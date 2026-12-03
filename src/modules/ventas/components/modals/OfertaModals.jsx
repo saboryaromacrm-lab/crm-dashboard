@@ -6,12 +6,13 @@
  * ejemplo: lo que se ve ahí es exactamente lo que va a pasar en la caja,
  * porque es el mismo código — no una imitación.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { useVentas } from '../../context/VentasContext.jsx';
 import { ventasApi, errorMsg } from '../../services/ventas.api.js';
 import { MEDIOS_PAGO, TIPOS_OFERTA, norm } from '../../domain/constants.js';
-import { resolverOfertas, describirOferta, alcanzaRenglon } from '../../domain/ofertas.js';
+import { describirOferta } from '../../domain/ofertas.js';
+import { competidorasDe, faltaParaMedir, simularAlcance, simularCombo, simularTicket, unidadesQueDisparan } from '../../domain/impactoOferta.js';
 import { ModalShell, money, s } from '../ui.jsx';
 import { DiasSemana } from '../DiasSemana.jsx';
 
@@ -84,118 +85,310 @@ function AlcancePicker({ alcances, setAlcances, universo }) {
 }
 
 /* ------------------------------------------------------------------ *
- * Vista previa en vivo
+ * Vista previa en vivo: el impacto para el cliente y para el negocio
  * ------------------------------------------------------------------ */
 
-/**
- * Ticket de ejemplo con el motor real. Se arma un renglón por artículo del
- * alcance (o los componentes del combo) con la cantidad que pide la mecánica,
- * y se muestra antes → después.
+/*
+ * El descuento lo calcula el MOTOR real sobre un ticket de ejemplo (las
+ * unidades justas para que la mecánica dispare) y la rentabilidad es la de
+ * Métricas: venta sin IVA contra el costo real (domain/impactoOferta.js).
  */
-function VistaPrevia({ oferta, items }) {
-  const preview = useMemo(() => {
-    if (!items.length) return null;
 
-    // Qué artículos participarían: para combo, sus componentes; para el resto,
-    // los que caen dentro del alcance actual.
-    let muestra = [];
-    if (oferta.tipo === 'combo') {
-      muestra = oferta.componentes
-        .map((c) => {
-          const it = items.find((i) => i.productoId === c.productoId && !i.presentacionId);
-          return it ? { it, cantidad: c.cantidad } : null;
-        })
-        .filter(Boolean);
-      if (muestra.length !== oferta.componentes.length) return null;
-    } else if (oferta.tipo === 'ticket') {
-      muestra = items.slice(0, 2).map((it) => ({ it, cantidad: 1 }));
-    } else {
-      /* El artículo de muestra lo elige EL MOTOR, no una copia de sus reglas:
-       * así la vista previa respeta el alcance `presentacion` y el tilde de los
-       * fraccionados sin tener que repetir la lógica (y quedarse atrás). */
-      const objetivo = items.find((it) => alcanzaRenglon(oferta, {
-        productoId: it.productoId,
-        presentacionId: it.presentacionId ?? null,
-        marcaId: it.marcaId,
-        categoriaId: it.categoriaId,
-        etiquetas: it.etiquetas ?? [],
-      }));
-      if (!objetivo) return null;
-      // La cantidad justa para que la mecánica dispare (2ª unidad → 2, 3×2 → 3…).
-      const cant = oferta.tipo === 'nxm' || oferta.tipo === 'pack' ? (oferta.lleva || 2)
-        : oferta.tipo === 'segunda_unidad' ? 2 : 1;
-      muestra = [{ it: objetivo, cantidad: cant }];
-    }
+const pctTxt = (v) => (v == null ? '—' : `${Number(v).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`);
+const vecesTxt = (v) => Number(v).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+const ROJO = 'var(--crm-color-danger)';
+const VERDE = 'var(--crm-color-success)';
 
-    const renglones = muestra.map(({ it, cantidad }, i) => ({
-      key: it.key, uid: i, productoId: it.productoId, presentacionId: it.presentacionId ?? null,
-      marcaId: it.marcaId, categoriaId: it.categoriaId, etiquetas: it.etiquetas ?? [],
-      nombre: it.nombre, cantidad, precioUnitario: it.precio, descuento: 0,
-      iva: it.iva, listaOrigen: 'base',
-    }));
-
-    /*
-     * La previa muestra QUÉ HACE la mecánica, no dónde ni cuándo: por eso se
-     * neutralizan vigencia, días y sucursales. `listas` va en la misma bolsa
-     * (0065) y no es un detalle — los renglones de ejemplo no tienen lista
-     * asignada, así que sin esto una oferta acotada diría "no descuenta nada"
-     * en el único lugar donde se la está por revisar.
-     */
-    const sim = { ...oferta, id: -1, activa: true, desde: null, hasta: null, dias: '', sucursales: '', listas: '' };
-    const res = resolverOfertas(renglones, [sim], {
-      ahora: new Date(), sucursalId: null, ticketAplicadaId: oferta.tipo === 'ticket' ? -1 : null,
-    });
-    if (![...res.values()].length) return { renglones, res: null };
-    return { renglones, res };
-    // `oferta` es el objeto armado en vivo: cambia cuando cambia el alcance.
-  }, [oferta, items]);
-
-  if (!preview) {
-    return (
-      <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
-        Elegí el alcance (o los componentes) y acá se muestra el resultado con
-        precios reales del catálogo.
-      </div>
-    );
-  }
-  if (!preview.res) {
-    return (
-      <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
-        Con estos valores la oferta <strong>no descuenta nada</strong> — revisá
-        los números (¿el precio de oferta es más caro que el actual?).
-      </div>
-    );
-  }
-
-  let antes = 0; let despues = 0;
-  const filas = preview.renglones.map((r) => {
-    const conIva = r.cantidad * r.precioUnitario * (1 + r.iva / 100);
-    const d = preview.res.get(r.key);
-    const dFinal = d ? d.descuento * (1 + r.iva / 100) : 0;
-    antes += conIva; despues += conIva - dFinal;
-    return { r, conIva, dFinal, d };
-  });
-
+/** Una línea «etiqueta … antes → después». Sin `antes`, solo el valor. */
+function Linea({ label, antes, despues, fmt = money, tono }) {
   return (
-    <div className={cx(s.card, s.cardPad)} style={{ background: 'color-mix(in srgb, var(--crm-color-success) 6%, transparent)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '2px 0', fontSize: 13 }}>
+      <span className={s.muted}>{label}</span>
+      <span className={s.mono} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+        {antes != null && <><span style={{ opacity: 0.6 }}>{fmt(antes)}</span> → </>}
+        <strong style={{ color: tono }}>{fmt(despues)}</strong>
+      </span>
+    </div>
+  );
+}
+
+const Columna = ({ titulo, children }) => (
+  <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+    <div className={s['mini-label']} style={{ marginBottom: 6 }}>{titulo}</div>
+    {children}
+  </div>
+);
+
+/** Lo que más importa del lado del negocio, en una frase y con su color. */
+function Veredicto({ n }) {
+  if (n.aPerdida) {
+    return (
+      <div className={cx(s.callout, s.danger)} style={{ margin: '8px 0 0' }}>
+        <strong>Vendés a pérdida:</strong> con la oferta el precio sin IVA no cubre el costo real.
+      </div>
+    );
+  }
+  if (n.vecesMas == null) {
+    return (
+      <div className={cx(s.callout, s.warn)} style={{ margin: '8px 0 0' }}>
+        Con la oferta no queda ganancia: se vende al costo.
+      </div>
+    );
+  }
+  return (
+    <div className={cx(s.callout, n.vecesMas >= 2 ? s.warn : s.ok)} style={{ margin: '8px 0 0' }}>
+      Para ganar lo mismo que sin oferta hay que vender <strong>{vecesTxt(n.vecesMas)} veces</strong> lo
+      que se vende hoy (+{pctTxt((n.vecesMas - 1) * 100)}).
+    </div>
+  );
+}
+
+/** El lado del negocio cuando no se puede medir: por qué. */
+function SinRentabilidad({ costos, sinCosto }) {
+  const texto = costos.estado === 'cargando' ? 'Cargando los costos…'
+    : costos.estado === 'ocultos' ? 'La rentabilidad la ve solo quien puede ver costos.'
+      : costos.estado === 'error' ? 'No se pudieron traer los costos: la rentabilidad no se puede calcular ahora.'
+        : `${sinCosto.join(', ')} no tiene costo cargado: sin costo no hay ganancia que medir.`;
+  return <div className={s.hint} style={{ margin: 0 }}>{texto}</div>;
+}
+
+/** Cliente y negocio de un ticket de ejemplo (un artículo o el combo). */
+function Impacto({ x, costos, detalle }) {
+  const { cliente: c, negocio: n } = x;
+  const unidad = x.renglones.length === 1 ? x.renglones[0].unidad : 'u';
+  const varias = c.unidades > 1;
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 24px' }}>
+      <Columna titulo="Para el cliente">
+        {detalle}
+        <Linea label="Precio normal" despues={c.antes} />
+        <Linea label="Paga con la oferta" despues={c.despues} />
+        <Linea label="Ahorra" despues={c.ahorro} tono={VERDE} fmt={(v) => `${money(v)} (${pctTxt(c.ahorroPct)})`} />
+        {varias && <Linea label={`Le sale cada ${unidad === 'kg' ? 'kg' : 'una'}`} antes={c.unidadAntes} despues={c.unidadDespues} />}
+      </Columna>
+      <Competencia x={x} />
+      <Columna titulo="Para el negocio (sin IVA, costo real)">
+        {n ? (
+          <>
+            <Linea label="Venta" antes={n.ventaAntes} despues={n.ventaDespues} />
+            <Linea label="Costo real" despues={n.costo} />
+            <Linea label="Ganancia" antes={n.ganAntes} despues={n.ganDespues} tono={n.aPerdida ? ROJO : undefined} />
+            {varias && (
+              <Linea label={`Ganancia por ${unidad === 'kg' ? 'kg' : 'unidad'}`} antes={n.ganAntes / c.unidades} despues={n.ganDespues / c.unidades} tono={n.aPerdida ? ROJO : undefined} />
+            )}
+            <Linea label="Margen sobre la venta" antes={n.margenAntes} despues={n.margenDespues} fmt={pctTxt} tono={n.aPerdida ? ROJO : undefined} />
+            <Linea label="Markup sobre el costo" antes={n.markupAntes} despues={n.markupDespues} fmt={pctTxt} tono={n.aPerdida ? ROJO : undefined} />
+            <div className={s.hint} style={{ margin: '6px 0 0' }}>
+              De los {money(c.ahorro)} que ahorra el cliente, <strong>{money(n.resigna)}</strong> salen de tu
+              ganancia{n.ivaNoCobrado > 0.005 ? <> y {money(n.ivaNoCobrado)} son IVA que no se cobra</> : null}.
+            </div>
+            <Veredicto n={n} />
+          </>
+        ) : <SinRentabilidad costos={costos} sinCosto={x.sinCosto ?? []} />}
+      </Columna>
+    </div>
+  );
+}
+
+/**
+ * OTRA OFERTA EN EL MISMO ARTÍCULO: la caja aplica UNA por renglón, la que más
+ * descuenta. Si la pisa otra, lo de arriba no pasaría nunca mientras coincidan.
+ */
+function Competencia({ x }) {
+  if (x.pisada) {
+    return (
+      <div className={cx(s.callout, s.danger)} style={{ margin: 0, flexBasis: '100%' }}>
+        <strong>Acá no correría:</strong> a este artículo ya lo alcanza «{x.pisada.nombre}», que descuenta igual o
+        más. Mientras coincidan, la caja cobra esa y esta oferta no se aplica. Lo de arriba es lo que pasaría sin ella.
+      </div>
+    );
+  }
+  if (!x.compite?.length) return null;
+  return (
+    <div className={s.hint} style={{ margin: 0, flexBasis: '100%' }}>
+      A este artículo también lo alcanza {x.compite.map((n) => `«${n}»`).join(', ')}: si coinciden, la caja aplica
+      esta (descuenta más) y no se suman.
+    </div>
+  );
+}
+
+/** El % al ticket: sobre un ticket del monto mínimo y el margen real de los últimos 30 días. */
+function ImpactoTicket({ oferta, costos }) {
+  const { cliente: c, negocio: n } = simularTicket(oferta, costos.margen30 ?? null);
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 24px' }}>
+      <Columna titulo="Para el cliente (un ticket del monto mínimo)">
+        <Linea label="Ticket" despues={c.antes} />
+        <Linea label="Paga con la oferta" despues={c.despues} />
+        <Linea label="Ahorra" despues={c.ahorro} tono={VERDE} fmt={(v) => `${money(v)} (${pctTxt(c.ahorroPct)})`} />
+        <div className={s.hint} style={{ margin: '6px 0 0' }}>Los artículos que ya tienen otra promo no suman este %.</div>
+      </Columna>
+      <Columna titulo="Para el negocio (margen real de los últimos 30 días)">
+        {n ? (
+          <>
+            <Linea label="De cada $100 vendidos sin IVA ganás" antes={n.cada100Antes} despues={n.cada100Despues} tono={n.aPerdida ? ROJO : undefined} />
+            <Linea label="Margen sobre la venta" antes={n.margenAntes} despues={n.margenDespues} fmt={pctTxt} tono={n.aPerdida ? ROJO : undefined} />
+            <div className={s.hint} style={{ margin: '6px 0 0' }}>
+              Es el margen promedio de todo lo vendido: en los artículos de margen bajo el % pega más.
+            </div>
+            <Veredicto n={n} />
+          </>
+        ) : costos.estado === 'ok'
+          ? <div className={s.hint} style={{ margin: 0 }}>Todavía no hay ventas con costo para medir el margen.</div>
+          : <SinRentabilidad costos={costos} sinCosto={[]} />}
+      </Columna>
+    </div>
+  );
+}
+
+const VISIBLES = 8;
+
+/**
+ * Una oferta por marca, categoría o etiqueta alcanza a muchos artículos y cada
+ * uno queda distinto: la tabla los mide a todos, el peor primero, y el detalle
+ * de arriba es el de la fila elegida.
+ */
+function TablaAlcance({ alcance, elegida, onElegir }) {
+  const [todos, setTodos] = useState(false);
+  const filas = todos ? alcance.filas : alcance.filas.slice(0, VISIBLES);
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className={s.hint} style={{ margin: '0 0 6px' }}>
+        Alcanza a <strong>{alcance.filas.length}</strong> artículo{alcance.filas.length === 1 ? '' : 's'}
+        {alcance.aPerdida > 0 && <> · <strong style={{ color: ROJO }}>{alcance.aPerdida} a pérdida</strong></>}
+        {alcance.sinCosto > 0 && <> · {alcance.sinCosto} sin costo cargado</>}
+        {alcance.pisadas > 0 && <> · <strong style={{ color: ROJO }}>{alcance.pisadas} los pisa otra oferta</strong></>}
+        {alcance.noBajan > 0 && <> · {alcance.noBajan} no bajan (ya salen menos)</>}
+        {alcance.sinPrecio > 0 && <> · {alcance.sinPrecio} no se venden en esta lista</>}
+        . Tocá uno para ver su detalle.
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className={s.table} style={{ fontSize: 12.5 }}>
+          <thead>
+            <tr><th>Artículo</th><th>Paga el cliente</th><th>Ahorra</th><th>Margen</th><th>Ganancia</th></tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => {
+              const n = f.negocio;
+              return (
+                <tr
+                  key={f.item.key} onClick={() => onElegir(f.item.key)}
+                  style={{ cursor: 'pointer', fontWeight: f.item.key === elegida ? 600 : undefined, background: f.item.key === elegida ? 'color-mix(in srgb, var(--crm-color-success) 10%, transparent)' : undefined }}
+                >
+                  <td>
+                    {f.renglones[0].cantidad > 1 ? `${f.renglones[0].cantidad}× ` : ''}{f.item.nombre}{f.item.detalle && f.item.presentacionId ? ` · ${f.item.detalle}` : ''}
+                    {f.pisada && <div style={{ color: ROJO, fontSize: 11.5 }}>No corre: la pisa «{f.pisada.nombre}»</div>}
+                  </td>
+                  <td className={s.mono}>{money(f.cliente.despues)}</td>
+                  <td className={s.mono} style={{ color: VERDE }}>{pctTxt(f.cliente.ahorroPct)}</td>
+                  <td className={s.mono} style={{ color: n?.aPerdida ? ROJO : undefined, whiteSpace: 'nowrap' }}>
+                    {n ? <><span style={{ opacity: 0.6 }}>{pctTxt(n.margenAntes)}</span> → {pctTxt(n.margenDespues)}</> : 'sin costo'}
+                  </td>
+                  <td className={s.mono} style={{ color: n?.aPerdida ? ROJO : undefined }}>{n ? money(n.ganDespues) : '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {alcance.filas.length > VISIBLES && (
+        <button type="button" className={s['btn-ghost']} style={{ marginTop: 6 }} onClick={() => setTodos(!todos)}>
+          {todos ? 'Ver menos' : `Ver los ${alcance.filas.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function VistaPrevia({ oferta, items, costos, listas, competidoras, idPropia }) {
+  const [elegida, setElegida] = useState(null);
+  const [listaVer, setListaVer] = useState(null);
+  const falta = faltaParaMedir(oferta);
+  const mapa = costos.costos;
+
+  /* Con qué precio se mide: una de las listas sobre las que corre la oferta
+   * (todas si no se acotó). Por defecto la base, si está entre ellas. */
+  const idsOferta = String(oferta.listas || '').split(',').map((x) => Number(x)).filter((n) => n > 0);
+  const idDe = (l) => l.listaId ?? l.id;
+  const corre = listas.filter((l) => !idsOferta.length || idsOferta.includes(idDe(l)));
+  const lista = corre.find((l) => idDe(l) === listaVer) ?? corre.find((l) => l.esBase) ?? corre[0] ?? null;
+  const listaId = lista ? idDe(lista) : null;
+
+  const sim = useMemo(() => {
+    if (falta || oferta.tipo === 'ticket') return null;
+    if (oferta.tipo === 'combo') return { combo: simularCombo(oferta, items, mapa, { listaId }) };
+    return { alcance: simularAlcance(oferta, items, mapa, { listaId, competidoras, idPropia }) };
+  }, [oferta, items, mapa, falta, listaId, competidoras, idPropia]);
+
+  const titulo = (
+    <>
       <div className={s['mini-label']} style={{ marginBottom: 8 }}>
         Así queda en la caja — {describirOferta(oferta)}
       </div>
-      {filas.map(({ r, conIva, dFinal }) => (
-        <div key={r.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '3px 0', fontSize: 13 }}>
-          <span>{r.cantidad}× {r.nombre}</span>
-          <span className={s.mono}>
-            {dFinal > 0
-              ? <><s style={{ opacity: .55 }}>{money(conIva)}</s> <strong>{money(conIva - dFinal)}</strong></>
-              : money(conIva)}
-          </span>
+      {oferta.tipo !== 'ticket' && corre.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 10, fontSize: 12.5 }}>
+          <span className={s.muted}>Medido con el precio de:</span>
+          {corre.map((l) => (
+            <button
+              key={idDe(l)} type="button" className={s.badge}
+              style={{ cursor: 'pointer', opacity: idDe(l) === listaId ? 1 : 0.4 }}
+              onClick={() => setListaVer(idDe(l))}
+            >
+              {l.etiqueta || l.nombre}
+            </button>
+          ))}
         </div>
-      ))}
-      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--crm-color-border)', marginTop: 6, paddingTop: 6, fontSize: 13.5 }}>
-        <span>El cliente ahorra</span>
-        <strong style={{ color: 'var(--crm-color-success)' }}>{money(antes - despues)} ({antes > 0 ? Math.round((antes - despues) / antes * 100) : 0}%)</strong>
-      </div>
+      )}
+    </>
+  );
+  const caja = (contenido) => (
+    <div className={cx(s.card, s.cardPad)} style={{ background: 'color-mix(in srgb, var(--crm-color-success) 6%, transparent)' }}>
+      {titulo}{contenido}
     </div>
+  );
+
+  if (falta) return <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>{falta} Con eso acá se ve cuánto ahorra el cliente y cuánto gana el negocio.</div>;
+  if (oferta.tipo === 'ticket') return caja(<ImpactoTicket oferta={oferta} costos={costos} />);
+
+  const vacio = (oferta.tipo === 'combo' ? !oferta.componentes.length : !oferta.alcances.length);
+  if (vacio || (sim.alcance && !sim.alcance.filas.length && !sim.alcance.noBajan && !sim.alcance.sinPrecio)) {
+    return (
+      <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
+        Elegí {oferta.tipo === 'combo' ? 'los componentes' : 'a qué alcanza'} y acá se muestra el resultado con
+        precios y costos reales del catálogo.
+      </div>
+    );
+  }
+  const x = sim.combo ?? sim.alcance.filas.find((f) => f.item.key === elegida) ?? sim.alcance.filas[0];
+  if (!x) {
+    return caja(
+      <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
+        {sim.alcance?.sinPrecio && !sim.alcance.noBajan
+          ? <>Lo que alcanza no se vende con el precio de <strong>{lista?.etiqueta || lista?.nombre}</strong>: elegí otra lista.</>
+          : <>Con estos valores la oferta <strong>no descuenta nada</strong> — revisá los números (¿el precio de oferta es más caro que el actual?).</>}
+      </div>,
+    );
+  }
+
+  const detalle = (
+    <div style={{ fontSize: 13, marginBottom: 4 }}>
+      {x.renglones.map((r) => (
+        <div key={r.key}><strong>{r.cantidad}{r.unidad === 'kg' ? ' kg' : '×'}</strong> {r.nombre}</div>
+      ))}
+    </div>
+  );
+  return caja(
+    <>
+      <Impacto x={x} costos={costos} detalle={detalle} />
+      {sim.alcance && (sim.alcance.filas.length > 1 || sim.alcance.noBajan > 0) && (
+        <TablaAlcance alcance={sim.alcance} elegida={x.item.key} onElegir={setElegida} />
+      )}
+      <div className={s.hint} style={{ margin: '10px 0 0' }}>
+        Con el precio de {lista ? <strong>{lista.etiqueta || lista.nombre}</strong> : 'lista base'} y las unidades justas para que
+        la oferta se aplique{x.renglones.some((r) => r.cantidad > unidadesQueDisparan(oferta)) ? ' (las que pide esa lista para darle su precio)' : ''}.
+        No incluye el descuento propio de un cliente ni cupones.
+      </div>
+    </>,
   );
 }
 
@@ -225,11 +418,13 @@ function FichaVencimiento({ v }) {
   );
 }
 
-export function OfertaFormModal({ oferta, items = [], universo = [], onListo, vencimiento = null }) {
+export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActivas = [], onListo, vencimiento = null }) {
   const { closeModal, act, toast, sucursales, listasCatalogo } = useVentas();
   const editando = !!oferta?.id;
   /* Las listas del formato de venta, para elegir sobre cuáles corre (0065). */
   const listas = listasCatalogo?.listas ?? [];
+  /* Las otras ofertas que la caja tiene cargadas: pueden pisar a esta en un artículo. */
+  const competidoras = useMemo(() => competidorasDe(ofertasActivas, oferta?.id), [ofertasActivas, oferta?.id]);
 
   const [f, setF] = useState(() => ({
     nombre: oferta?.nombre ?? '',
@@ -262,6 +457,17 @@ export function OfertaFormModal({ oferta, items = [], universo = [], onListo, ve
     nombre: items.find((i) => i.productoId === c.productoId && !i.presentacionId)?.nombre ?? `#${c.productoId}`,
   })));
   const [qComp, setQComp] = useState('');
+
+  /* El costo real de cada artículo, para la rentabilidad de la vista previa:
+   * se pide una vez al abrir (no viaja con el catálogo de la caja). */
+  const [costos, setCostos] = useState({ estado: 'cargando', costos: {}, margen30: null });
+  useEffect(() => {
+    let vivo = true;
+    ventasApi.ofertasCostos()
+      .then((r) => { if (vivo) setCostos({ estado: r?.ocultos ? 'ocultos' : 'ok', costos: r?.costos ?? {}, margen30: r?.margen30 ?? null }); })
+      .catch(() => { if (vivo) setCostos({ estado: 'error', costos: {}, margen30: null }); });
+    return () => { vivo = false; };
+  }, []);
 
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const meta = TIPOS_OFERTA[f.tipo];
@@ -579,7 +785,7 @@ export function OfertaFormModal({ oferta, items = [], universo = [], onListo, ve
         )}
 
         {/* --- EN VIVO --- */}
-        <VistaPrevia oferta={enVivo} items={items} />
+        <VistaPrevia oferta={enVivo} items={items} costos={costos} listas={listas} competidoras={competidoras} idPropia={oferta?.id ?? null} />
       </div>
     </ModalShell>
   );

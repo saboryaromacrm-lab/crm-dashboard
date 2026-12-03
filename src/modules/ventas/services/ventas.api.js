@@ -178,6 +178,8 @@ export const ventasApi = {
   ofertas: () => httpClient.get('/ofertas'),
   /** Cuánto se usó cada oferta desde que existe (unidades, descuento, última venta): solo quien administra ofertas. */
   ofertasUso: () => httpClient.get('/ofertas/uso'),
+  /** El costo real de cada artículo y el margen de los últimos 30 días, para la rentabilidad de la vista previa (`ocultos` = sin permiso de ver costos). */
+  ofertasCostos: () => httpClient.get('/ofertas/costos'),
   crearOferta: (o) => httpClient.post('/ofertas', o),
   /*
    * Puente con el vigía de fechas (Almacén › Vencimientos). Vive acá porque el

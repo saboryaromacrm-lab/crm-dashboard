@@ -166,7 +166,7 @@ export function OfertasPanel() {
   };
 
   const abrirForm = (oferta, vencimiento = null) =>
-    openModal('ofertaForm', { oferta, items, universo, onListo: cargar, vencimiento });
+    openModal('ofertaForm', { oferta, items, universo, ofertasActivas: catalogo?.ofertas ?? [], onListo: cargar, vencimiento });
 
   /**
    * `?nuevaOferta=<id de vencimiento>`: el vigía de fechas manda acá con el
