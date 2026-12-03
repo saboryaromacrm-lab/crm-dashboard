@@ -25,6 +25,7 @@ import RequestQuoteIcon from '@mui/icons-material/RequestQuote';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import ReceiptIcon from '@mui/icons-material/Receipt';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 
 export const GERENCIA_SECCIONES = [
   {
@@ -50,6 +51,12 @@ export const GERENCIA_SECCIONES = [
      * Llave propia; la recibió quien tenía Métricas. */
     id: 'stock', label: 'Stock valorizado', icon: Inventory2Icon, permiso: 'gerencia.stock',
     desc: 'La plata en mercadería a costo de hoy, por local, proveedor, marca y categoría, con lo parado y lo que está por agotarse.',
+  },
+  {
+    /* 3/12/2026 (0253, pedido del dueño): todas las estadísticas de compras de
+     * mercadería, con todos los filtros. Llave propia; la recibió quien tenía Métricas. */
+    id: 'compras', label: 'Compras', icon: ShoppingCartIcon, permiso: 'gerencia.compras',
+    desc: 'Todo lo que se compra de mercadería: a quién, qué, cuánto, con o sin factura, y cuánto subieron los costos.',
   },
   {
     /* 1/11/2026 (0209): los números del negocio SOLO en %, sin montos, para la
