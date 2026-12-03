@@ -10,6 +10,7 @@ test('3×2 con los casilleros vacíos: dice qué falta en vez de «ahorra $0»',
   assert.match(faltaParaMedir({ tipo: 'nxm', lleva: 0, paga: 0 }), /Llevando/);
   assert.match(faltaParaMedir({ tipo: 'nxm', lleva: 2, paga: 2 }), /Llevando/);
   assert.equal(faltaParaMedir({ tipo: 'nxm', lleva: 3, paga: 2 }), null);
+  assert.match(faltaParaMedir({ tipo: 'nxm', lleva: 10, paga: 19000 }), /Pack: N por \$X/);   // puso el precio en «Paga»
   assert.match(faltaParaMedir({ tipo: 'porcentaje', porcentaje: 0 }), /porcentaje/);
   assert.match(faltaParaMedir({ tipo: 'combo', precio: 100, componentes: [{}] }), /dos productos/);
 });

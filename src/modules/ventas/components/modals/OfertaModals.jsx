@@ -668,13 +668,13 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
           )}
           {meta.campos.includes('lleva') && (
             <div className={s.field}>
-              <label>{f.tipo === 'pack' ? 'Unidades del pack' : 'Llevando'}</label>
+              <label>{f.tipo === 'pack' ? 'Unidades del pack' : 'Llevando (unidades)'}</label>
               <input type="number" min="2" step="1" value={f.lleva} onChange={(e) => set({ lleva: e.target.value })} />
             </div>
           )}
           {meta.campos.includes('paga') && (
             <div className={s.field}>
-              <label>Paga</label>
+              <label>Paga (unidades)</label>
               <input type="number" min="1" step="1" value={f.paga} onChange={(e) => set({ paga: e.target.value })} />
             </div>
           )}

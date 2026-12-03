@@ -34,6 +34,11 @@ export function faltaParaMedir(o) {
     case 'precio_fijo':
       return o.precio > 0 ? null : 'Poné el precio de oferta.';
     case 'nxm':
+      if (entero(o.lleva) && entero(o.paga) && o.lleva >= 2 && o.paga > o.lleva) {
+        // «Paga» son UNIDADES: poner ahí un precio (10 y 19000) es el error típico.
+        return `«Paga» son unidades, no pesos: llevando ${o.lleva}, se pagan menos de ${o.lleva} (3 y 2 es un 3×2). `
+          + `Si querés «${o.lleva} por $${o.paga.toLocaleString('es-AR')}», elegí la mecánica «Pack: N por $X».`;
+      }
       return entero(o.lleva) && entero(o.paga) && o.lleva >= 2 && o.paga >= 1 && o.paga < o.lleva
         ? null : 'Completá «Llevando» y «Paga», con Llevando más grande que Paga (3 y 2 es un 3×2).';
     case 'pack':
