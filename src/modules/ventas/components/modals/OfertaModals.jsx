@@ -22,24 +22,35 @@ import { DiasSemana } from '../DiasSemana.jsx';
  * ------------------------------------------------------------------ */
 
 /**
- * Un solo buscador para las cuatro dimensiones: se tipea y se elige un
- * producto, una marca, una categoría o una etiqueta. Elegir es agregar una
- * ficha; la unión de fichas es el alcance.
+ * Un solo buscador para las cuatro dimensiones: se tipea y se TILDAN productos,
+ * marcas, categorías o etiquetas (3/12/2026, pedido del dueño: «un check para
+ * ir marcando los que voy a elegir»). La búsqueda queda escrita mientras se
+ * tilda, y destildar saca la ficha. La unión de fichas es el alcance.
  */
+const MAX_OPCIONES = 40;
+const claveAlcance = (a) => `${a.tipo}:${a.refId}`;
+
 function AlcancePicker({ alcances, setAlcances, universo }) {
   const [q, setQ] = useState('');
 
-  const opciones = useMemo(() => {
+  const { opciones, hayMas } = useMemo(() => {
     const n = norm(q);
-    if (n.length < 2) return [];
-    const ya = new Set(alcances.map((a) => `${a.tipo}:${a.refId}`));
+    if (n.length < 2) return { opciones: [], hayMas: false };
     const out = [];
     for (const u of universo) {
-      if (out.length >= 8) break;
-      if (!ya.has(`${u.tipo}:${u.refId}`) && norm(u.nombre).includes(n)) out.push(u);
+      if (!norm(u.nombre).includes(n)) continue;
+      if (out.length >= MAX_OPCIONES) return { opciones: out, hayMas: true };
+      out.push(u);
     }
-    return out;
-  }, [q, alcances, universo]);
+    return { opciones: out, hayMas: false };
+  }, [q, universo]);
+
+  const elegidas = new Set(alcances.map(claveAlcance));
+  const alternar = (u) => setAlcances(elegidas.has(claveAlcance(u))
+    ? alcances.filter((a) => claveAlcance(a) !== claveAlcance(u))
+    : [...alcances, u]);
+  const productosVisibles = opciones.filter((u) => u.tipo === 'producto');
+  const faltanProductos = productosVisibles.filter((u) => !elegidas.has(claveAlcance(u)));
 
   const etiquetaTipo = {
     producto: 'Producto', marca: 'Marca', categoria: 'Categoría', etiqueta: 'Etiqueta',
@@ -50,12 +61,12 @@ function AlcancePicker({ alcances, setAlcances, universo }) {
     <div className={s.field}>
       <label>Alcanza a <span className={s.req}>*</span></label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: alcances.length ? 8 : 0 }}>
-        {alcances.map((a, i) => (
-          <span key={`${a.tipo}:${a.refId}`} className={s.badge}>
+        {alcances.map((a) => (
+          <span key={claveAlcance(a)} className={s.badge}>
             {etiquetaTipo[a.tipo]}: <strong>{a.nombre}</strong>
             <button
               type="button" className={s['pres-remove']} style={{ marginLeft: 4 }}
-              onClick={() => setAlcances(alcances.filter((_, j) => j !== i))}
+              onClick={() => alternar(a)}
             >
               ×
             </button>
@@ -64,20 +75,35 @@ function AlcancePicker({ alcances, setAlcances, universo }) {
       </div>
       <input
         value={q}
-        placeholder="Buscá un producto, un paquete fraccionado, marca, categoría o etiqueta…"
+        placeholder="Buscá y tildá productos, paquetes fraccionados, marcas, categorías o etiquetas…"
         onChange={(e) => setQ(e.target.value)}
       />
       {opciones.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 6 }}>
-          {opciones.map((u) => (
-            <button
-              key={`${u.tipo}:${u.refId}`} type="button" className={s['btn-ghost']}
-              style={{ textAlign: 'left', padding: '5px 10px' }}
-              onClick={() => { setAlcances([...alcances, u]); setQ(''); }}
-            >
-              <span className={s.muted}>{etiquetaTipo[u.tipo]} · </span>{u.nombre}
-            </button>
-          ))}
+        <div style={{ marginTop: 6, border: '1px solid var(--crm-color-border)', borderRadius: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '6px 10px', borderBottom: '1px solid var(--crm-color-border)', fontSize: 12.5 }}>
+            <span className={s.muted}>
+              {opciones.filter((u) => elegidas.has(claveAlcance(u))).length} tildados de {opciones.length}{hayMas ? '+ (escribí más para achicar)' : ''}
+            </span>
+            <span style={{ display: 'flex', gap: 6 }}>
+              {faltanProductos.length > 1 && (
+                <button type="button" className={s['btn-ghost']} style={{ padding: '3px 8px' }} onClick={() => setAlcances([...alcances, ...faltanProductos])}>
+                  Tildar los {faltanProductos.length} productos
+                </button>
+              )}
+              <button type="button" className={s['btn-ghost']} style={{ padding: '3px 8px' }} onClick={() => setQ('')}>Listo</button>
+            </span>
+          </div>
+          <div style={{ maxHeight: 260, overflowY: 'auto', padding: 4 }}>
+            {opciones.map((u) => (
+              <label
+                key={claveAlcance(u)}
+                style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '5px 8px', cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+              >
+                <input type="checkbox" checked={elegidas.has(claveAlcance(u))} onChange={() => alternar(u)} />
+                <span><span className={s.muted}>{etiquetaTipo[u.tipo]} · </span>{u.nombre}</span>
+              </label>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -137,8 +163,9 @@ function Veredicto({ n }) {
   }
   return (
     <div className={cx(s.callout, n.vecesMas >= 2 ? s.warn : s.ok)} style={{ margin: '8px 0 0' }}>
-      Para ganar lo mismo que sin oferta hay que vender <strong>{vecesTxt(n.vecesMas)} veces</strong> lo
-      que se vende hoy (+{pctTxt((n.vecesMas - 1) * 100)}).
+      Cada venta te deja <strong>{vecesTxt(n.vecesMas)} veces menos ganancia</strong>: por cada 10 que vendés hoy,
+      tenés que vender <strong>{Math.ceil(10 * n.vecesMas - 1e-9)}</strong> para ganar lo mismo.
+      {n.vecesMas >= 2 && ' Difícil que se pague sola: sirve para rematar o atraer clientes, no para ganar más.'}
     </div>
   );
 }
