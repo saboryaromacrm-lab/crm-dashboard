@@ -743,7 +743,7 @@ export function AnularPagoModal({ pagoId, importe, onChange }) {
  * en la auditoría del proveedor.
  */
 export function EditarPagoModal({ pagoId, onChange }) {
-  const { act, closeModal, toast } = useProveedores();
+  const { act, closeModal, toast, proveedores } = useProveedores();
   const { data, error, loading } = useResource(`editar-pago:${pagoId}`, () => provApi.edicionPago(pagoId));
   const [form, setForm] = useState(null);
   const [inicial, setInicial] = useState(null);
@@ -757,6 +757,9 @@ export function EditarPagoModal({ pagoId, onChange }) {
   const setFormas = (fn) => setForm((f) => ({ ...f, formas: typeof fn === 'function' ? fn(f.formas) : fn }));
 
   const pago = data?.pago;
+  /* Con echeq (2/12/2026, pedido del dueño): los datos para el banco y la fecha de cobro, que se puede cambiar. */
+  const ficha = pago?.proveedorId ? proveedores.find((p) => p.id === pago.proveedorId) : null;
+  const parteEcheq = form?.modo === 'mixto' ? form.formas.find((x) => x.medio === 'echeq') : null;
   const bloqueos = data?.bloqueos ?? {};
   const sinPlata = !!bloqueos.plata;
   const sinFecha = !!bloqueos.fecha;
@@ -846,6 +849,7 @@ export function EditarPagoModal({ pagoId, onChange }) {
                   <option value={EDIT_CAMBIO}>Efectivo por transferencia</option>
                   {pago.medio === 'pago_coffit' && <option value="pago_coffit">Lo pagó Coffit (con su plata)</option>}
                 </select>
+                {form.medio === 'echeq' && ficha && <DatosParaElBanco prov={ficha} desde={form.fecha} />}
               </div>
             )}
             {form.modo === 'simple' && form.medio === 'transferencia' && (
@@ -864,6 +868,7 @@ export function EditarPagoModal({ pagoId, onChange }) {
           {form.modo === 'mixto' && (sinPlata
             ? <div className={s.hint}>{data.formas.map((x) => `${MEDIOS_PAGO_REAL[x.medio] ?? x.medio}${x.cuenta ? ` desde ${x.cuenta}` : ''} ${money(x.importe)}`).join(' + ')}</div>
             : <PartesPago formas={form.formas} setFormas={setFormas} total={importe} />)}
+          {parteEcheq && ficha && <DatosParaElBanco prov={ficha} desde={parteEcheq.fecha || form.fecha} />}
           {!sinPlata && usaEfectivo && (
             <div className={s.hint} style={{ margin: '0 0 10px' }}>
               {pago.cajaMovimientoId

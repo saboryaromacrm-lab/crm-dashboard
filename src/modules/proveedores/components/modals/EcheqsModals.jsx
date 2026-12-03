@@ -54,19 +54,44 @@ export function DatoCopiable({ etiqueta, valor, copiar = valor }) {
  *
  * Con `desde` (25/11/2026, pedido del dueño) también la FECHA DE COBRO que pide
  * el banco: `desde` + los días de pago de la ficha, lista para copiar.
+ *
+ * Y SE PUEDE CAMBIAR (2/12/2026, pedido del dueño): arranca en la de la ficha y
+ * se elige otra en el calendario; se copia la elegida y dice a cuántos días
+ * queda. Solo ayuda a hacer el echeq en el banco: no se guarda con el pago.
  */
 export function DatosParaElBanco({ prov, desde }) {
+  const [elegida, setElegida] = useState('');
   if (!prov) return null;
-  const cobro = desde && prov.diasPago > 0 ? fmtFechaVenc(sumarDias(desde, prov.diasPago)) : '';
+  const sugerida = desde && prov.diasPago > 0 ? sumarDias(desde, prov.diasPago) : '';
+  const cobro = elegida || sugerida;
+  const dias = desde && cobro ? diasDe(desde, cobro) - 1 : null;
   return (
     <div className={s.hint} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px', margin: '8px 0 0' }}>
       <DatoCopiable etiqueta="CUIT" valor={prov.cuit} copiar={String(prov.cuit ?? '').replace(/\D/g, '')} />
       <DatoCopiable etiqueta="Correo" valor={prov.email} />
-      {cobro
-        ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><DatoCopiable etiqueta="Fecha de cobro" valor={cobro} /> (a {prov.diasPago} días)</span>
-        : <span>Plazo de pago: {prov.diasPago > 0 ? `${prov.diasPago} días` : <em>sin cargar en la ficha</em>}</span>}
+      {desde ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <label htmlFor="echeq-fecha-cobro">Fecha de cobro:</label>
+          <input
+            id="echeq-fecha-cobro" type="date" min={desde} value={cobro}
+            onChange={(e) => setElegida(e.target.value)} style={{ width: 'auto' }}
+          />
+          {cobro && <CopiarFecha valor={fmtFechaVenc(cobro)} />}
+          {dias != null && <span>(a {dias} {dias === 1 ? 'día' : 'días'}{elegida && sugerida && elegida !== sugerida ? `; la ficha dice ${prov.diasPago}` : ''})</span>}
+          {elegida && elegida !== sugerida && sugerida && <Btn small onClick={() => setElegida('')}>Volver a la de la ficha</Btn>}
+          {!sugerida && !elegida && <span>(plazo sin cargar en la ficha: elegila)</span>}
+        </span>
+      ) : <span>Plazo de pago: {prov.diasPago > 0 ? `${prov.diasPago} días` : <em>sin cargar en la ficha</em>}</span>}
     </div>
   );
+}
+
+/** El botón de copiar una fecha de cobro ya elegida. */
+function CopiarFecha({ valor }) {
+  const { toast } = useProveedores();
+  const copiar = () => navigator.clipboard.writeText(valor)
+    .then(() => toast(`Fecha de cobro copiada: ${valor}`, 'ok'), () => toast('No se pudo copiar al portapapeles.', 'err'));
+  return <Btn small onClick={copiar}>Copiar</Btn>;
 }
 
 /**
