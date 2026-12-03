@@ -4,7 +4,7 @@ import { useVentas } from '../../context/VentasContext.jsx';
 import { useResource } from '../../hooks/useResource.js';
 import { ventasApi } from '../../services/ventas.api.js';
 import { MEDIOS_PAGO, nroComprobante } from '../../domain/constants.js';
-import { mediosPermitidos, r2 } from '../../domain/pos.js';
+import { faltaPorMedios, mediosPermitidos, r2 } from '../../domain/pos.js';
 import { sugerirImporteCuenta, validarTransferenciaProveedor } from '../../domain/cuentasProveedor.js';
 import { CuentaProveedorPicker } from '../CuentaProveedorPicker.jsx';
 import { FacturaACuit } from '../FacturaACuit.jsx';
@@ -59,6 +59,7 @@ const PLANES = [1, 3, 6];
 export function CobroModal({
   ventaId, totales, clienteId, cajaSesionId, onCobrado, facturaInterna = false, mayorista = null, onVolverMinorista = null,
   descuentosMedio = [], onSacarDescuentos = null, cambioDescuento = null, onCambiarDescuento = null,
+  ofertasMedio = null, onSacarOfertas = null,
   cambio = null,
 }) {
   const { getCliente, config, ctx, closeModal, toast, operadorId } = useVentas();
@@ -243,6 +244,31 @@ export function CobroModal({
   // Lo exigido nunca supera lo pagado: pagar TODO con efectivo siempre cumple (mismo criterio que el servidor).
   const faltaMayorista = soloMayorista && condicionPago === 'contado' ? r2(Math.min(parteMayorista, pagado) - conMediosMayorista) : 0;
   const legiblesMayorista = soloMayorista ? soloMayorista.map((m) => MEDIOS_PAGO[m] || m).join(' o ') : '';
+
+  /*
+   * OFERTAS «SOLO EN EFECTIVO» (3/12/2026, pedido del dueño). Lo que está en
+   * oferta se cobra con su medio; el resto del ticket, con cualquiera. Se mide
+   * junto con la parte mayorista (`faltaPorMedios`): la misma plata no cubre
+   * dos partes. No va a cuenta corriente. El servidor lo vuelve a validar.
+   */
+  const partesOferta = ofertasMedio?.partes ?? [];
+  const hayOfertasMedio = partesOferta.length > 0;
+  /* Con la nota de crédito del cambio incluida, como los manda el cobro: el servidor
+   * la cuenta como pago (no es efectivo), y si acá no estuviera la cuenta daría distinto. */
+  const pagosPorMedio = [...pagoNc, ...pagosReales].map((x) => ({ medio: x.medio === QR_MP ? 'qr' : x.medio, importe: x.importe }));
+  const faltaOferta = hayOfertasMedio && condicionPago === 'contado' ? faltaPorMedios(partesOferta, pagosPorMedio) : null;
+  /** Por cada juego de medios, qué ofertas lo piden y cuánto suman sus renglones. */
+  const gruposOferta = useMemo(() => {
+    const m = new Map();
+    for (const o of ofertasMedio?.ofertas ?? []) {
+      const k = o.medios.join(',');
+      const g = m.get(k) ?? { medios: o.medios, nombres: [], monto: 0 };
+      g.nombres.push(`«${o.nombre}»`);
+      g.monto = r2(g.monto + partesOferta.filter((x) => x.ofertaId === o.id).reduce((a, x) => a + x.monto, 0));
+      m.set(k, g);
+    }
+    return [...m.values()];
+  }, [ofertasMedio]);
 
   /*
    * TRANSFERENCIA A CUENTA DE PROVEEDOR: las cuentas abiertas se piden recién
@@ -527,6 +553,14 @@ export function CobroModal({
       toast(`Faltan ${money(faltaMayorista)} en ${legiblesMayorista} para cubrir la parte mayorista.`, 'err');
       return;
     }
+    if (hayOfertasMedio && condicionPago !== 'contado') {
+      toast('Las ofertas «solo con un medio» no van a cuenta corriente: cobrá al contado o sacá la oferta.', 'err');
+      return;
+    }
+    if (faltaOferta) {
+      toast(`Faltan ${money(r2(faltaOferta.exigido - faltaOferta.cargado))} en ${legibles(faltaOferta.medios)} para cubrir ${faltaOferta.nombres.join(' y ')}.`, 'err');
+      return;
+    }
     if (excedeCredito && config.ctaCteBloquearSuperado) {
       toast('Supera el límite de crédito del cliente.', 'err');
       return;
@@ -636,8 +670,8 @@ export function CobroModal({
   };
 
   const pagosOk = condicionPago === 'cuenta_corriente'
-    ? !(excedeCredito && config.ctaCteBloquearSuperado)
-    : Math.abs(faltante) <= 0.01 && !avisoTerc && !(faltaMayorista > 0.01) && !choqueDescuento && !(sobraNc > 0.009 && !sobrante);
+    ? !(excedeCredito && config.ctaCteBloquearSuperado) && !hayOfertasMedio
+    : Math.abs(faltante) <= 0.01 && !avisoTerc && !(faltaMayorista > 0.01) && !faltaOferta && !choqueDescuento && !(sobraNc > 0.009 && !sobrante);
   const puedeLiquidar = pagosOk && condicionPago === 'contado' && !medioExigeFactura && !enviando && !aCuit;
   const puedeFacturar = pagosOk && !enviando && (!aCuit || aCuit.listo);
 
@@ -886,11 +920,36 @@ export function CobroModal({
         </div>
       )}
 
+      {hayOfertasMedio && (
+        <div className={cx(s.callout, faltaOferta ? s.warn : s.info)} style={{ margin: '0 0 var(--crm-space-3)', display: 'grid', gap: 4 }}>
+          {gruposOferta.map((g) => (
+            <div key={g.medios.join(',')}>
+              Oferta {g.nombres.join(' y ')}: lo que está en oferta (<strong>{money(g.monto)}</strong>) se cobra con{' '}
+              <strong>{legibles(g.medios)}</strong>
+              {condicionPago === 'contado' && (
+                <> · cargado {money(Math.min(g.monto, r2(pagosPorMedio.filter((x) => g.medios.includes(x.medio)).reduce((a, x) => a + (Number(x.importe) || 0), 0))))}</>
+              )}
+              . El resto, con cualquier medio.
+            </div>
+          ))}
+          {faltaOferta && (
+            <div style={{ color: 'var(--crm-color-danger)' }}>
+              Faltan <strong>{money(r2(faltaOferta.exigido - faltaOferta.cargado))}</strong> en {legibles(faltaOferta.medios)} para cubrir {faltaOferta.nombres.join(' y ')}.
+            </div>
+          )}
+          {onSacarOfertas && (
+            <div style={{ marginTop: 4 }}>
+              <Btn small onClick={onSacarOfertas}>Paga con otro medio: sacar la oferta</Btn>
+            </div>
+          )}
+        </div>
+      )}
+
       {descuentosMedio.length > 0 && (
         <div className={cx(s.callout, choqueDescuento ? s.warn : s.info)} style={{ margin: '0 0 var(--crm-space-3)', display: 'grid', gap: 4 }}>
           <div>
             {choqueDescuento || (
-              <>Descuento {nombresDescuento}: se cobra <strong>todo con {mediosDescuento.map(etiquetaMedio).join(' o ')}</strong> y al contado.</>
+              <>{descuentosMedio.every((d) => d.oferta) ? 'Oferta' : 'Descuento'} {nombresDescuento}: se cobra <strong>todo con {mediosDescuento.map(etiquetaMedio).join(' o ')}</strong> y al contado.</>
             )}
           </div>
           {aGeneral && !choqueDescuento ? (
@@ -902,7 +961,10 @@ export function CobroModal({
           ) : onSacarDescuentos && (
             <div style={{ marginTop: 4 }}>
               <Btn small onClick={onSacarDescuentos}>
-                {choqueDescuento ? 'Sacar el descuento' : 'Paga con otro medio: sacar el descuento'}
+                {(() => {
+                  const que = descuentosMedio.every((d) => d.oferta) ? 'la oferta' : 'el descuento';
+                  return choqueDescuento ? `Sacar ${que}` : `Paga con otro medio: sacar ${que}`;
+                })()}
               </Btn>
             </div>
           )}
@@ -924,7 +986,7 @@ export function CobroModal({
       {/* El selector solo existe cuando hay algo que elegir: cliente con cta. cte.
           Con precio mayorista también (1/10/2026): se fía y se cobra con sus medios.
           Con un descuento que exige medio, no: ese descuento es al contado. */}
-      {ctaCteDisponible && !descuentosMedio.length && !cambio && (
+      {ctaCteDisponible && !descuentosMedio.length && !hayOfertasMedio && !cambio && (
         <div style={{ display: 'flex', gap: 10, marginBottom: 'var(--crm-space-3)' }}>
           <Btn
             variant={condicionPago === 'contado' ? 'btn-primary' : 'btn-ghost'}

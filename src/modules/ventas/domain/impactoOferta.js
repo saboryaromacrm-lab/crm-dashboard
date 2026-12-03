@@ -140,6 +140,10 @@ export function medirImpacto(renglones, descuentos) {
   };
 }
 
+/** Los medios con que vale una oferta; vacío = cualquiera. */
+const mediosDe = (o) => String(o?.mediosPago ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+const conMedio = (o) => mediosDe(o).length > 0;
+
 const correr = (renglones, oferta) => resolverOfertas(renglones, [simulable(oferta)], { ahora: new Date(), sucursalId: null, ticketAplicadaId: null });
 
 /**
@@ -165,11 +169,27 @@ function quienGana(r, oferta, competidoras, idPropia) {
    * primera. La nueva todavía no tiene id y va a quedar última; la que se está
    * editando conserva su lugar. */
   const propia = idPropia ?? Infinity;
-  const todas = [...suyas.map((o) => ({ o, orden: o.id })), { o: simulable(oferta), orden: propia }].sort((a, b) => a.orden - b.orden);
-  const res = resolverOfertas([r], todas.map((x) => x.o), { ahora: new Date(), sucursalId: null, ticketAplicadaId: null });
-  const g = res.get(r.key);
+  const ganadora = (lista) => {
+    const todas = [...lista.map((o) => ({ o, orden: o.id })), { o: simulable(oferta), orden: propia }].sort((a, b) => a.orden - b.orden);
+    const g = resolverOfertas([r], todas.map((x) => x.o), { ahora: new Date(), sucursalId: null, ticketAplicadaId: null }).get(r.key);
+    return g && g.ofertaId !== -1 ? g : null;
+  };
   const compite = [...new Set(suyas.map((o) => o.nombre))];   // las automáticas repiten nombre (una por local)
-  return g && g.ofertaId !== -1 ? { pisada: { nombre: g.oferta, descuento: g.descuento }, compite } : { pisada: null, compite };
+  const g = ganadora(suyas);
+  if (!g) return { pisada: null, compite };
+  /*
+   * «SOLO EN EFECTIVO» (3/12/2026): la que pide un medio gana únicamente si el
+   * cliente paga con él; si paga con otro, la caja la saca y entra la siguiente.
+   * Si esta oferta no pide medio y la que le gana sí, la pisa A MEDIAS: con
+   * otro medio corre esta (salvo que otra sin medio también le gane).
+   */
+  const laQueGana = suyas.find((o) => o.id === g.ofertaId);
+  if (conMedio(laQueGana) && !conMedio(oferta)) {
+    const sinMedio = ganadora(suyas.filter((o) => !conMedio(o)));
+    if (!sinMedio) return { pisada: null, pisadaCon: { nombre: g.oferta, descuento: g.descuento, medios: mediosDe(laQueGana) }, compite };
+    return { pisada: { nombre: sinMedio.oferta, descuento: sinMedio.descuento }, compite };
+  }
+  return { pisada: { nombre: g.oferta, descuento: g.descuento }, compite };
 }
 
 /**
@@ -214,6 +234,8 @@ export function simularAlcance(oferta, items, costos, opts = {}) {
     aPerdida: filas.filter((f) => f.negocio?.aPerdida).length,
     sinCosto: filas.filter((f) => !f.negocio).length,
     pisadas: filas.filter((f) => f.pisada).length,
+    /** Los que pisa otra «solo con un medio»: con ese medio corre la otra; con otro, esta. */
+    pisadasCon: filas.filter((f) => f.pisadaCon).length,
   };
 }
 

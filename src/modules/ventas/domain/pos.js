@@ -10,7 +10,7 @@
  */
 import { norm } from './constants.js';
 import { codigoTerminaEn, tieneCodigo } from '../../../shared/utils/codigos.js';
-import { contextoResolucion, resolverRenglon } from './listas.js';
+import { contextoResolucion, resolverRenglon, totalRenglon } from './listas.js';
 
 /** Los orígenes que dicen "el cajero aceptó el aviso": al retomar un ticket, el mayorista sigue aceptado. */
 const ORIGENES_ACEPTADOS = new Set(['cliente', 'auto', 'marca', 'bulto', 'monto']);
@@ -339,6 +339,12 @@ export const ticketInicial = {
   /** Oferta de ticket ("10% desde $30.000") que el cajero aceptó. Id o null. */
   ofertaTicket: null,
   /**
+   * Ofertas que exigen medio de pago («solo en efectivo», 3/12/2026) y el
+   * cajero sacó de ESTE ticket porque el cliente paga con otro medio. Ids. Se
+   * descartan al recalcular, así que entra la siguiente que le corresponda.
+   */
+  ofertasQuitadas: [],
+  /**
    * Descuentos con nombre aplicados, por ID. Uno por lista de precios: es la
    * regla del negocio y la que hace que dos descuentos no compitan por los
    * mismos renglones. Solo ids — el porcentaje lo dice el catálogo y lo
@@ -469,24 +475,28 @@ function recalcularPrecios(estado) {
   /* OFERTAS — segunda pasada, sobre los precios YA resueltos. El orden no es
    * casual: la promo descuenta sobre lo que el renglón efectivamente paga
    * (incluida una lista mayorista, si la oferta lo permite). */
-  const promos = resolverOfertas(renglones, catalogo.ofertas ?? [], {
+  const quitadas = new Set(estado.ofertasQuitadas ?? []);
+  const promos = resolverOfertas(renglones, (catalogo.ofertas ?? []).filter((o) => !quitadas.has(o.id)), {
     ahora: estado.ctx.ahora,
     sucursalId: estado.ctx.sucursalId,
     ticketAplicadaId: estado.ofertaTicket,
   });
   /* Un artículo en dos renglones (lo cotizado y lo de más, 6/11/2026): la promo es por artículo y va UNA vez. */
   const conPromo = new Set();
+  /* Con qué se paga la oferta («solo en efectivo», 3/12/2026): el renglón lo dice, para avisarlo antes de cobrar. */
+  const mediosDe = new Map((catalogo.ofertas ?? []).map((o) => [o.id, mediosDeOferta(o).join(',')]));
   renglones = renglones.map((r) => {
     const p = conPromo.has(r.key) ? null : (promos.get(r.key) ?? null);
     if (p) conPromo.add(r.key);
+    const medios = p ? (mediosDe.get(p.ofertaId) ?? '') : '';
     const igual = p
-      ? r.ofertaId === p.ofertaId && r.ofertaDescuento === p.descuento
+      ? r.ofertaId === p.ofertaId && r.ofertaDescuento === p.descuento && (r.ofertaMedios ?? '') === medios
       : !r.ofertaId && !(r.ofertaDescuento > 0);
     if (igual) return r;
     cambio = true;
     return p
-      ? { ...r, ofertaId: p.ofertaId, oferta: p.oferta, ofertaDescuento: p.descuento, ofertaDetalle: p.detalle ?? '' }
-      : { ...r, ofertaId: null, oferta: '', ofertaDescuento: 0, ofertaDetalle: '' };
+      ? { ...r, ofertaId: p.ofertaId, oferta: p.oferta, ofertaDescuento: p.descuento, ofertaDetalle: p.detalle ?? '', ofertaMedios: medios }
+      : { ...r, ofertaId: null, oferta: '', ofertaDescuento: 0, ofertaDetalle: '', ofertaMedios: '' };
   });
 
   /*
@@ -748,6 +758,10 @@ export function ticketReducer(estado, accion) {
     case 'ofertaTicket':
       return recalcular({ ...estado, ofertaTicket: accion.ofertaId ?? null });
 
+    /** El cliente paga con otro medio: se sacan (o vuelven) las ofertas que exigen uno. */
+    case 'ofertasQuitadas':
+      return recalcular({ ...estado, ofertasQuitadas: [...new Set(accion.ids ?? [])] });
+
     /**
      * Aplicación MASIVA a mano: el vendedor elige una MODALIDAD y cada renglón
      * toma la mejor lista suya dentro de ella. Se elige modalidad y no lista
@@ -786,7 +800,7 @@ export function ticketReducer(estado, accion) {
     case 'quitar':
       return recalcular({ ...estado, renglones: estado.renglones.filter((r) => r.uid !== accion.uid) });
     case 'limpiar':
-      return { ...estado, renglones: [], extras: [], mayoristaAplicado: false, ofertaTicket: null, descuentos: [] };
+      return { ...estado, renglones: [], extras: [], mayoristaAplicado: false, ofertaTicket: null, ofertasQuitadas: [], descuentos: [] };
 
     /* ---- Cargos que no son mercadería (envío, packaging) ---- */
     case 'extraAgregar':
@@ -832,6 +846,8 @@ export function ticketReducer(estado, accion) {
         renglones: accion.renglones, extras: accion.extras, uid: accion.uid,
         mayoristaAplicado: aceptado,
         ofertaTicket: conOfertaTicket?.ofertaId ?? null,
+        /* No viaja en el borrador: al reabrir vuelve la oferta y el cobro vuelve a pedir su medio. */
+        ofertasQuitadas: [],
         descuentos: idsDescuento,
       });
     }
@@ -999,6 +1015,74 @@ export function descuentosConMedio(estado) {
     .map((d) => ({ d, medios: mediosDeDescuento(d) }))
     .filter(({ d, medios }) => medios.length && ganaron.has(d.id))
     .map(({ d, medios }) => ({ id: d.id, nombre: d.nombre, medios }));
+}
+
+/** Los medios de una oferta («efectivo,transferencia» → lista). Vacío = cualquiera. */
+export const mediosDeOferta = (o) => String(o?.mediosPago ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+
+/**
+ * LAS OFERTAS DEL TICKET QUE EXIGEN MEDIO DE PAGO (3/12/2026, «solo en
+ * efectivo»). Solo las que de verdad descuentan en algún renglón, como el
+ * servidor (`validarMediosPagoOfertas`):
+ *
+ *   · `ticket`: la de ticket. El descuento es sobre todo el ticket, así que TODO
+ *     se paga con sus medios: va con los descuentos con nombre (`descuentosMedio`).
+ *   · `partes`: las de artículos. Lo que está en oferta se paga con sus medios y
+ *     el resto con cualquiera, como la parte mayorista; por eso los renglones
+ *     mayoristas entran también (comparten la plata — ver `faltaPorMedios`).
+ *   · `ofertas`: las de artículos, para nombrarlas y para sacarlas.
+ */
+export function ofertasConMedio(estado) {
+  const catalogo = estado.ctx?.catalogo ?? {};
+  const porId = new Map((catalogo.ofertas ?? []).map((o) => [o.id, o]));
+  const ticket = [];
+  const ofertas = new Map();
+  const partes = [];
+  const may = catalogo.mayorista?.modalidadId && catalogo.mayorista?.mediosPago?.length ? catalogo.mayorista : null;
+  const modalidadDe = new Map((catalogo.listas ?? []).map((l) => [l.listaId, l.modalidadId]));
+  for (const r of estado.renglones ?? []) {
+    const o = r.ofertaId && r.ofertaDescuento > 0 ? porId.get(r.ofertaId) : null;
+    const medios = o ? mediosDeOferta(o) : [];
+    if (o && medios.length && o.tipo === 'ticket') {
+      if (!ticket.some((t) => t.id === o.id)) ticket.push({ id: o.id, nombre: o.nombre, medios, oferta: true });
+      continue;
+    }
+    if (o && medios.length) ofertas.set(o.id, { id: o.id, nombre: o.nombre, medios });
+    const esMay = !!may && modalidadDe.get(r.listaId) === may.modalidadId;
+    if (!(o && medios.length) && !esMay) continue;
+    let suyos = o && medios.length ? medios : may.mediosPago;
+    if (o && medios.length && esMay) suyos = suyos.filter((m) => may.mediosPago.includes(m));
+    partes.push({ medios: suyos, monto: totalRenglon(r), nombre: o && medios.length ? `«${o.nombre}»` : 'la parte mayorista', ofertaId: o && medios.length ? o.id : null });
+  }
+  // Sin ofertas de artículos con medio, la parte mayorista sola ya la mide su propio aviso.
+  return { ticket, ofertas: [...ofertas.values()], partes: ofertas.size ? partes : [] };
+}
+
+/**
+ * ¿ALCANZA LO CARGADO PARA CADA PARTE CON SU MEDIO? Copia de la del servidor
+ * (`crm-api/src/ventas/medios-descuento.ts`): para cada grupo de medios U, lo
+ * que solo se puede pagar con medios de U no supera lo cargado con medios de U
+ * (Hall). Devuelve la cuenta que más falla, o null si se puede cobrar.
+ */
+const ORDEN_MEDIOS = ['efectivo', 'transferencia', 'transferencia_proveedor', 'tarjeta_debito', 'tarjeta_credito', 'cheque', 'qr', 'otro'];
+export function faltaPorMedios(partes, pagos) {
+  const conPlata = (pagos ?? []).filter((p) => Number(p.importe) > 0);
+  const pagado = conPlata.reduce((a, p) => a + Number(p.importe), 0);
+  const todos = new Set((partes ?? []).flatMap((p) => p.medios));
+  const universo = ORDEN_MEDIOS.filter((m) => todos.has(m));
+  let peor = null;
+  for (let mask = 1; mask < (1 << universo.length); mask += 1) {
+    const U = universo.filter((_, i) => mask & (1 << i));
+    const dentro = partes.filter((p) => p.monto > 0 && p.medios.every((m) => U.includes(m)));
+    if (!dentro.length) continue;
+    const exigido = r2(Math.min(dentro.reduce((a, p) => a + p.monto, 0), pagado));
+    const cargado = r2(conPlata.filter((p) => U.includes(p.medio)).reduce((a, p) => a + Number(p.importe), 0));
+    const falta = exigido - cargado;
+    if (falta > 0.01 && (!peor || falta > peor.exigido - peor.cargado + 0.001)) {
+      peor = { medios: U, exigido, cargado, nombres: [...new Set(dentro.map((p) => p.nombre))] };
+    }
+  }
+  return peor;
 }
 
 /**

@@ -13,8 +13,12 @@ import { ventasApi, errorMsg } from '../../services/ventas.api.js';
 import { MEDIOS_PAGO, TIPOS_OFERTA, norm } from '../../domain/constants.js';
 import { describirOferta } from '../../domain/ofertas.js';
 import { competidorasDe, faltaParaMedir, simularAlcance, simularCombo, simularTicket, unidadesQueDisparan } from '../../domain/impactoOferta.js';
-import { ModalShell, money, s } from '../ui.jsx';
+import { Btn, ModalShell, money, s } from '../ui.jsx';
 import { DiasSemana } from '../DiasSemana.jsx';
+
+/** «efectivo» / «efectivo o transferencia», como lo dice la caja. */
+const textoMedios = (csv) => String(csv || '').split(',').map((m) => m.trim()).filter(Boolean)
+  .map((m) => (MEDIOS_PAGO[m] || m).toLowerCase()).join(' o ');
 
 
 /* ------------------------------------------------------------------ *
@@ -230,6 +234,14 @@ function Competencia({ x }) {
       </div>
     );
   }
+  if (x.pisadaCon) {
+    return (
+      <div className={cx(s.callout, s.warn)} style={{ margin: 0, flexBasis: '100%' }}>
+        <strong>Pagando con {textoMedios(x.pisadaCon.medios.join(','))} corre «{x.pisadaCon.nombre}»</strong>, que descuenta
+        más; esta oferta corre cuando el cliente paga con otro medio. Lo de arriba es pagando con otro medio.
+      </div>
+    );
+  }
   if (!x.compite?.length) return null;
   return (
     <div className={s.hint} style={{ margin: 0, flexBasis: '100%' }}>
@@ -248,7 +260,10 @@ function ImpactoTicket({ oferta, costos }) {
         <Linea label="Ticket" despues={c.antes} />
         <Linea label="Paga con la oferta" despues={c.despues} />
         <Linea label="Ahorra" despues={c.ahorro} tono={VERDE} fmt={(v) => `${money(v)} (${pctTxt(c.ahorroPct)})`} />
-        <div className={s.hint} style={{ margin: '6px 0 0' }}>Los artículos que ya tienen otra promo no suman este %.</div>
+        <div className={s.hint} style={{ margin: '6px 0 0' }}>
+          Los artículos que ya tienen otra promo no suman este %.
+          {oferta.mediosPago && <> Solo si paga <strong>todo</strong> con {textoMedios(oferta.mediosPago)}.</>}
+        </div>
       </Columna>
       <Columna titulo="Para el negocio (margen real de los últimos 30 días)">
         {n ? (
@@ -285,6 +300,7 @@ function TablaAlcance({ alcance, elegida, onElegir }) {
         {alcance.aPerdida > 0 && <> · <strong style={{ color: ROJO }}>{alcance.aPerdida} a pérdida</strong></>}
         {alcance.sinCosto > 0 && <> · {alcance.sinCosto} sin costo cargado</>}
         {alcance.pisadas > 0 && <> · <strong style={{ color: ROJO }}>{alcance.pisadas} los pisa otra oferta</strong></>}
+        {alcance.pisadasCon > 0 && <> · {alcance.pisadasCon} los pisa otra pagando con un medio</>}
         {alcance.noBajan > 0 && <> · {alcance.noBajan} no bajan (ya salen menos)</>}
         {alcance.sinPrecio > 0 && <> · {alcance.sinPrecio} no se venden en esta lista</>}
         . Tocá uno para ver su detalle.
@@ -305,6 +321,7 @@ function TablaAlcance({ alcance, elegida, onElegir }) {
                   <td>
                     {f.renglones[0].cantidad > 1 ? `${f.renglones[0].cantidad}× ` : ''}{f.item.nombre}{f.item.detalle && f.item.presentacionId ? ` · ${f.item.detalle}` : ''}
                     {f.pisada && <div style={{ color: ROJO, fontSize: 11.5 }}>No corre: la pisa «{f.pisada.nombre}»</div>}
+                    {f.pisadaCon && <div style={{ fontSize: 11.5, opacity: 0.8 }}>Con {textoMedios(f.pisadaCon.medios.join(','))} corre «{f.pisadaCon.nombre}»</div>}
                   </td>
                   <td className={s.mono}>{money(f.cliente.despues)}</td>
                   <td className={s.mono} style={{ color: VERDE }}>{pctTxt(f.cliente.ahorroPct)}</td>
@@ -414,6 +431,7 @@ function VistaPrevia({ oferta, items, costos, listas, competidoras, idPropia }) 
         Con el precio de {lista ? <strong>{lista.etiqueta || lista.nombre}</strong> : 'lista base'} y las unidades justas para que
         la oferta se aplique{x.renglones.some((r) => r.cantidad > unidadesQueDisparan(oferta)) ? ' (las que pide esa lista para darle su precio)' : ''}.
         No incluye el descuento propio de un cliente ni cupones.
+        {oferta.mediosPago && <> Es <strong>pagando con {textoMedios(oferta.mediosPago)}</strong>: con otro medio, el cliente no la tiene y paga sin ella.</>}
       </div>
     </>,
   );
@@ -484,6 +502,8 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
     nombre: items.find((i) => i.productoId === c.productoId && !i.presentacionId)?.nombre ?? `#${c.productoId}`,
   })));
   const [qComp, setQComp] = useState('');
+  /** «Elegir medios…» abierto aunque lo tildado sea solo efectivo. */
+  const [verMedios, setVerMedios] = useState(false);
 
   /* El costo real de cada artículo, para la rentabilidad de la vista previa:
    * se pide una vez al abrir (no viaja con el catálogo de la caja). */
@@ -510,6 +530,7 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
     paga: Number(f.paga) || 0,
     montoMinimo: Number(f.montoMinimo) || 0,
     listas: f.listas,
+    mediosPago: f.mediosPago,
     incluyeFraccionados: f.incluyeFraccionados,
     alcances: alcances.map(({ tipo, refId }) => ({ tipo, refId })),
     componentes: componentes.map((c) => ({ productoId: c.productoId, cantidad: Number(c.cantidad) || 1 })),
@@ -700,10 +721,32 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
           </div>
         )}
 
-        {f.tipo === 'ticket' && (
-          <div className={s.field}>
-            <label>Medios de pago que la habilitan</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        {/* --- Con qué se paga (3/12/2026: en todas las mecánicas, no solo la de ticket) --- */}
+        <div className={s.field}>
+          <label>¿Con qué se paga?</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {[
+              ['', 'Con cualquier medio'],
+              ['efectivo', 'Solo en efectivo'],
+              ['otros', 'Elegir medios…'],
+            ].map(([k, label]) => {
+              const elegidos = f.mediosPago.split(',').map((x) => x.trim()).filter(Boolean);
+              const actual = verMedios ? 'otros' : !elegidos.length ? '' : (elegidos.join(',') === 'efectivo' ? 'efectivo' : 'otros');
+              return (
+                <Btn
+                  key={k || 'cualquiera'} small variant={actual === k ? 'btn-primary' : 'btn-ghost'}
+                  onClick={() => {
+                    setVerMedios(k === 'otros');
+                    if (k !== 'otros') set({ mediosPago: k });
+                  }}
+                >
+                  {label}
+                </Btn>
+              );
+            })}
+          </div>
+          {(verMedios || (f.mediosPago && f.mediosPago !== 'efectivo')) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
               {Object.entries(MEDIOS_PAGO).map(([id, label]) => (
                 <label key={id} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 13 }}>
                   <input
@@ -715,9 +758,16 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
                 </label>
               ))}
             </div>
-            <div className={s.hint} style={{ margin: '6px 0 0' }}>Sin tildar = cualquier medio de pago.</div>
-          </div>
-        )}
+          )}
+          {f.mediosPago && (
+            <div className={s.hint} style={{ margin: '6px 0 0' }}>
+              {f.tipo === 'ticket'
+                ? <>Con esta oferta, <strong>todo el ticket</strong> se cobra con {textoMedios(f.mediosPago)} y al contado.</>
+                : <>En la caja, <strong>lo que está en oferta</strong> se cobra con {textoMedios(f.mediosPago)}; el resto del ticket, con cualquier medio. Si el cliente paga con otro, el cobro tiene un botón para sacar la oferta: se le cobra sin ella (precio normal, u otra oferta que le toque).</>}
+              {' '}No va a cuenta corriente{f.tipo === 'ticket' ? '' : ' y no se muestra en la tienda online (allá el descuento por medio de pago se hace con cupones)'}.
+            </div>
+          )}
+        </div>
 
         {/* --- Vigencia --- */}
         <div className={s['form-grid']}>

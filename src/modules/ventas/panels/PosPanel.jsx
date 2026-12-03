@@ -8,7 +8,7 @@ import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import {
   buscarEnCatalogo, calcularRenglon, descuentosDisponibles, descuentosParaApi,
   extrasParaApi, itemsParaApi, parseEtiquetaBalanza,
-  agruparDescuentos, cambioDeDescuento, descuentosConMedio, mediosDeDescuento, problemasDelTicket, r2, ticketDesdeBorrador, ticketInicial, ticketReducer,
+  agruparDescuentos, cambioDeDescuento, descuentosConMedio, mediosDeDescuento, ofertasConMedio, problemasDelTicket, r2, ticketDesdeBorrador, ticketInicial, ticketReducer,
   bultoAbajo, bultoArriba, bultoDeFila, cantidadInicial, desgloseBulto, empujonMayorista, esPaquete, textoBulto,
   totalesTicket, ultimoArticulo, unidadesDeLista,
 } from '../domain/pos.js';
@@ -528,6 +528,7 @@ function Ticket({ renglones, dispatch, permitirStockNegativo, descuentoMax, sinD
                   {r.ofertaDescuento > 0 && (
                     <div className={p.ofertaBadge} title={r.ofertaDetalle || r.oferta}>
                       {r.oferta} · −{money(r.ofertaDescuento)}
+                      {r.ofertaMedios && <> · <strong>solo {r.ofertaMedios.split(',').map((m) => (MEDIOS_PAGO[m] || m).toLowerCase()).join(' o ')}</strong></>}
                     </div>
                   )}
                   {/* Y el descuento con nombre, en el mismo lugar y por el
@@ -1170,6 +1171,8 @@ export function PosPanel() {
 
   /** Los descuentos con nombre aplicados que exigen un medio: el cobro ofrece solo ese. */
   const conMedio = useMemo(() => descuentosConMedio(ticket), [ticket]);
+  /** Las ofertas que exigen medio (3/12/2026): la de ticket va con los descuentos (todo el ticket); las de artículos, por partes. */
+  const ofertasMedio = useMemo(() => ofertasConMedio(ticket), [ticket]);
   /** El otro % del mismo descuento (general ↔ efectivo, 0149): el cobro ofrece pasar de uno al otro. */
   const cambioDesc = useMemo(() => cambioDeDescuento(ticket, { esAdmin: puedePisarPrecio }), [ticket, puedePisarPrecio]);
   /* Tras cambiar de % desde el cobro, se vuelve a abrir solo, con el total nuevo. */
@@ -1638,7 +1641,16 @@ export function PosPanel() {
         /* Un descuento con nombre que exige un medio (8/10/2026): el cobro
          * ofrece solo ese medio. Si el cliente paga con otro, se saca el
          * descuento y se cobra de nuevo con el total nuevo a la vista. */
-        descuentosMedio: conMedio,
+        descuentosMedio: [...conMedio, ...ofertasMedio.ticket],
+        /* «Solo en efectivo» en ofertas de artículos (3/12/2026): lo que está
+         * en oferta va con su medio; si el cliente paga con otro, se sacan esas
+         * ofertas del ticket y se cobra de nuevo con el total nuevo a la vista. */
+        ofertasMedio,
+        onSacarOfertas: () => {
+          closeModal();
+          dispatch({ tipo: 'ofertasQuitadas', ids: [...(ticket.ofertasQuitadas ?? []), ...ofertasMedio.ofertas.map((o) => o.id)] });
+          toast(`Se sacó ${ofertasMedio.ofertas.map((o) => `«${o.nombre}»`).join(' y ')}. Revisá el total nuevo y cobrá otra vez (F2).`, 'ok');
+        },
         cambioDescuento: cambioDesc,
         onCambiarDescuento: () => {
           closeModal();
@@ -1649,8 +1661,10 @@ export function PosPanel() {
         onSacarDescuentos: () => {
           closeModal();
           const fuera = new Set(conMedio.map((d) => d.id));
-          dispatch({ tipo: 'descuentos', ids: (ticket.descuentos ?? []).filter((id) => !fuera.has(id)) });
-          toast(`Se sacó ${conMedio.map((d) => `«${d.nombre}»`).join(' y ')}. Revisá el total nuevo y cobrá otra vez (F2).`, 'ok');
+          if (fuera.size) dispatch({ tipo: 'descuentos', ids: (ticket.descuentos ?? []).filter((id) => !fuera.has(id)) });
+          /* La oferta de ticket que exige medio sale igual que un descuento: se retira la que el cajero aceptó. */
+          if (ofertasMedio.ticket.length) dispatch({ tipo: 'ofertaTicket', ofertaId: null });
+          toast(`Se sacó ${[...conMedio, ...ofertasMedio.ticket].map((d) => `«${d.nombre}»`).join(' y ')}. Revisá el total nuevo y cobrá otra vez (F2).`, 'ok');
         },
         onVolverMinorista: () => {
           closeModal();
@@ -1682,7 +1696,7 @@ export function PosPanel() {
         },
       });
     });
-  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, conMedio, cambioDesc, cambioDelTicket, getCliente, can]);
+  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, conMedio, ofertasMedio, cambioDesc, cambioDelTicket, getCliente, can]);
   useEffect(() => {
     if (!reabrirCobro.current) return;
     reabrirCobro.current = false;
@@ -2095,6 +2109,16 @@ export function PosPanel() {
                 </div>
               </div>
             ))}
+
+            {(ticket.ofertasQuitadas ?? []).length > 0 && (
+              <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
+                Sin {(ticket.ofertasQuitadas ?? []).map((id) => `«${catalogoRaw?.ofertas?.find((o) => o.id === id)?.nombre ?? 'la oferta'}»`).join(' y ')}:
+                el cliente paga con otro medio.
+                <div style={{ marginTop: 8 }}>
+                  <Btn small onClick={() => dispatch({ tipo: 'ofertasQuitadas', ids: [] })}>Volver a aplicarla</Btn>
+                </div>
+              </div>
+            )}
 
             {ticket.ofertaTicket && (
               <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>

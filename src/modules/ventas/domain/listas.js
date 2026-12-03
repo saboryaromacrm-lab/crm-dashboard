@@ -279,7 +279,7 @@ export function faltantesMayorista(renglones, preciosDe, ctx, max = 3) {
  * `calcularTotales` del servidor. Redondear neto+IVA juntos daba centavos de
  * más y un ticket todo mayorista no cerraba.
  */
-function totalRenglon(r) {
+export function totalRenglon(r) {
   const r2 = (n) => Math.round(n * 100) / 100;
   const sinOferta = (Number(r.cantidad) || 0) * (Number(r.precioUnitario) || 0) * (1 - (Number(r.descuento) || 0) / 100);
   // La oferta, redondeada como la guarda el servidor (es con lo que valida al cobrar).

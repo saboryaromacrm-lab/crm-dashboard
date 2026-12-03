@@ -104,3 +104,21 @@ test('al editar, el empate se resuelve por el lugar de la oferta en la caja', ()
   assert.equal(simularArticulo(editada, tostada, costos, { competidoras: competidorasDe([vieja], 3), idPropia: 3 }).pisada, null);   // la editada es la 3: va antes
   assert.equal(simularArticulo(editada, tostada, costos, { competidoras: competidorasDe([vieja], 9), idPropia: 9 }).pisada.nombre, 'Otra 10%');
 });
+
+test('«solo en efectivo»: la que pide medio gana solo si el cliente paga con él', () => {
+  const general = { tipo: 'porcentaje', porcentaje: 10, alcances: [{ tipo: 'producto', refId: 1 }] };
+  const efectivo = { id: 7, nombre: '20% efectivo', tipo: 'porcentaje', porcentaje: 20, activa: true, listas: '', mediosPago: 'efectivo', alcances: [{ tipo: 'producto', refId: 1 }] };
+  // La nueva general la pisa a medias: con efectivo corre la otra; con otro medio, esta.
+  const x = simularArticulo(general, tostada, costos, { competidoras: competidorasDe([efectivo], null) });
+  assert.equal(x.pisada, null);
+  assert.deepEqual(x.pisadaCon, { nombre: '20% efectivo', descuento: 200, medios: ['efectivo'] });
+  // Si además hay otra general que le gana, con otro medio corre esa: pisada entera.
+  const otra = { id: 8, nombre: '15% todos', tipo: 'porcentaje', porcentaje: 15, activa: true, listas: '', alcances: [{ tipo: 'producto', refId: 1 }] };
+  assert.equal(simularArticulo(general, tostada, costos, { competidoras: competidorasDe([efectivo, otra], null) }).pisada.nombre, '15% todos');
+  // La nueva «solo efectivo» contra una general más grande: no corre nunca.
+  const nueva = { ...general, porcentaje: 5, mediosPago: 'efectivo' };
+  assert.equal(simularArticulo(nueva, tostada, costos, { competidoras: competidorasDe([otra], null) }).pisada.nombre, '15% todos');
+  const r = simularAlcance(general, [tostada, galleta], costos, { competidoras: competidorasDe([efectivo], null) });
+  assert.equal(r.pisadas, 0);
+  assert.equal(r.pisadasCon, 1);
+});

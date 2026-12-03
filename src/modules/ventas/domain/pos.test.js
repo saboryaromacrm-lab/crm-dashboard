@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   agruparDescuentos, buscarEnCatalogo, descuentosDisponibles, descuentosParaApi, bultoAbajo, bultoArriba, bultoDeFila, calcularRenglon, cambioDeDescuento, descuentosConMedio, mediosDeDescuento, mediosPermitidos, desgloseBulto,
   empujonMayorista, esPaquete, porBulto, textoBulto, totalesTicket,
-  unidadesDeLista, ticketDesdeBorrador, ticketReducer, ticketInicial,
+  unidadesDeLista, ticketDesdeBorrador, ticketReducer, ticketInicial, ofertasConMedio, faltaPorMedios,
 } from './pos.js';
 import { valeElDia } from './ofertas.js';
 
@@ -461,4 +461,71 @@ test('una venta abierta sin el catálogo en memoria se completa cuando el catál
   assert.equal(t.renglones[0].key, 'k2553');
   assert.equal(t.renglones[0].sinCatalogo, false);
   assert.equal(t.renglones[0].precioUnitario, 100, 'el precio guardado no se toca');
+});
+
+/* ------------------------------------------------------------------ *
+ * Ofertas «solo en efectivo» (3/12/2026): lo que está en oferta va con
+ * su medio; si el cliente paga con otro, se saca y entra la siguiente.
+ * ------------------------------------------------------------------ */
+test('oferta solo en efectivo: se aplica, pide su medio por partes y se puede sacar', () => {
+  const catalogo = {
+    listas: [{ listaId: 1, modalidadId: 10, esBase: true, etiqueta: 'Minorista 1' }],
+    reglasMarca: [],
+    ofertas: [
+      { id: 1, nombre: '10% todos', tipo: 'porcentaje', porcentaje: 10, activa: true, listas: '', mediosPago: '', alcances: [{ tipo: 'producto', refId: 5 }] },
+      { id: 2, nombre: '30% efectivo', tipo: 'porcentaje', porcentaje: 30, activa: true, listas: '', mediosPago: 'efectivo', alcances: [{ tipo: 'producto', refId: 5 }] },
+    ],
+  };
+  const precios = new Map([['p5', [{ listaId: 1, precio: 1000 }]], ['p6', [{ listaId: 1, precio: 500 }]]]);
+  const ctx = { ...ticketInicial.ctx, catalogo, precios, ahora: new Date('2026-12-03T12:00:00') };
+  let e = ticketReducer({ ...ticketInicial, ctx }, { tipo: 'agregar', item: { key: 'p5', productoId: 5, nombre: 'Tostada', iva: 21, precio: 1000, stock: 50 }, cantidad: 1 });
+  e = ticketReducer(e, { tipo: 'agregar', item: { key: 'p6', productoId: 6, nombre: 'Yerba', iva: 21, precio: 500, stock: 50 }, cantidad: 1 });
+  const tostada = () => e.renglones.find((r) => r.key === 'p5');
+  assert.equal(tostada().ofertaId, 2, 'gana la de efectivo: descuenta más');
+  assert.equal(tostada().ofertaMedios, 'efectivo');
+
+  const m = ofertasConMedio(e);
+  assert.deepEqual(m.ofertas, [{ id: 2, nombre: '30% efectivo', medios: ['efectivo'] }]);
+  assert.equal(m.partes.length, 1);
+  assert.equal(m.partes[0].monto, 847);   // 700 + IVA
+  // La yerba va con cualquier medio: $847 en efectivo y el resto con débito cumple.
+  assert.equal(faltaPorMedios(m.partes, [{ medio: 'efectivo', importe: 847 }, { medio: 'tarjeta_debito', importe: 605 }]), null);
+  assert.equal(faltaPorMedios(m.partes, [{ medio: 'tarjeta_debito', importe: 1452 }]).exigido, 847);
+
+  // Paga con débito: se saca y entra la general.
+  e = ticketReducer(e, { tipo: 'ofertasQuitadas', ids: [2] });
+  assert.equal(tostada().ofertaId, 1);
+  assert.equal(tostada().ofertaMedios, '');
+  assert.equal(ofertasConMedio(e).partes.length, 0);
+  // Y vuelve.
+  e = ticketReducer(e, { tipo: 'ofertasQuitadas', ids: [] });
+  assert.equal(tostada().ofertaId, 2);
+  // Vaciar el ticket la olvida.
+  assert.deepEqual(ticketReducer(e, { tipo: 'limpiar' }).ofertasQuitadas, []);
+});
+
+test('oferta solo en efectivo sobre un renglón mayorista: sirve el medio que vale para las dos', () => {
+  const e = {
+    ...ticketInicial,
+    ctx: { ...ticketInicial.ctx, catalogo: {
+      listas: [{ listaId: 1, modalidadId: 10 }, { listaId: 2, modalidadId: 20 }],
+      mayorista: { modalidadId: 20, mediosPago: ['efectivo', 'transferencia'] },
+      ofertas: [{ id: 2, nombre: 'Efvo', tipo: 'nxm', mediosPago: 'efectivo' }, { id: 3, nombre: 'Tk', tipo: 'ticket', mediosPago: 'efectivo' }],
+    } },
+    renglones: [
+      { key: 'a', listaId: 2, cantidad: 1, precioUnitario: 100, descuento: 0, iva: 0, ofertaId: 2, ofertaDescuento: 10 },
+      { key: 'b', listaId: 2, cantidad: 1, precioUnitario: 50, descuento: 0, iva: 0, ofertaId: null, ofertaDescuento: 0 },
+      { key: 'c', listaId: 1, cantidad: 1, precioUnitario: 40, descuento: 0, iva: 0, ofertaId: null, ofertaDescuento: 0 },
+    ],
+  };
+  const m = ofertasConMedio(e);
+  assert.deepEqual(m.partes.map((p) => [p.medios.join('+'), p.monto]), [['efectivo', 90], ['efectivo+transferencia', 50]]);
+  // $90 en efectivo + $50 transferencia + $40 débito: alcanza para todo.
+  assert.equal(faltaPorMedios(m.partes, [{ medio: 'efectivo', importe: 90 }, { medio: 'transferencia', importe: 50 }, { medio: 'tarjeta_debito', importe: 40 }]), null);
+  // $90 en efectivo y $90 con débito: la parte mayorista sin oferta queda sin cubrir.
+  assert.ok(faltaPorMedios(m.partes, [{ medio: 'efectivo', importe: 90 }, { medio: 'tarjeta_debito', importe: 90 }]));
+  // La de ticket va aparte, con los descuentos (todo el ticket), y no arma partes sola.
+  const t = ofertasConMedio({ ...e, renglones: [{ key: 'c', listaId: 1, cantidad: 1, precioUnitario: 40, iva: 0, ofertaId: 3, ofertaDescuento: 4 }] });
+  assert.deepEqual(t.ticket, [{ id: 3, nombre: 'Tk', medios: ['efectivo'], oferta: true }]);
+  assert.equal(t.partes.length, 0);
 });
