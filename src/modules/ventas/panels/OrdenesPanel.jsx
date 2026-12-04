@@ -168,7 +168,7 @@ function DetalleOrdenModal({ orden, getCliente, onCerrar }) {
 
       {orden.fraccionar?.length > 0 && (
         <div className={cx(s.callout, s.info)}>
-          Se arman con el granel —al <strong>confirmar</strong> el pedido (Presupuestos) se reserva y se fracciona al cargar lo armado—:{' '}
+          Salen del producto madre —al <strong>confirmar</strong> el pedido (Presupuestos) se reserva el granel, se puede elegir usar los envasados, y se fracciona al cargar lo armado—:{' '}
           {orden.fraccionar.map((f) => `${f.paquetes} × ${f.tam} de ${f.nombre}`).join(' · ')}.
         </div>
       )}

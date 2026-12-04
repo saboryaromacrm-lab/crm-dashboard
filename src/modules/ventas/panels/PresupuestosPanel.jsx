@@ -94,11 +94,18 @@ function imprimirCliente(p, cliente) {
   });
 }
 
+/** De dónde sale un paquete de granel reservado: el que arma sabe qué fraccionar y qué tomar envasado. */
+function origenPaquetes(it) {
+  if (!(it.porArmar > 0)) return '';
+  const envasados = it.cantidad - it.porArmar;
+  return `<div style="color:#666;font-size:12px">Fraccionar ${num(it.porArmar, 0)} del producto madre${envasados > 0 ? ` · ${num(envasados, 0)} de los envasados` : ''}</div>`;
+}
+
 /** Hoja de ARMADO: sin precios, columna en blanco para anotar a lápiz. */
 function imprimirArmado(p, cliente) {
   const filas = p.items.map((it) => `
     <tr>
-      <td>${esc(it.nombre)}${it.detalle ? ` <span style="color:#666">· ${esc(it.detalle)}</span>` : ''}</td>
+      <td>${esc(it.nombre)}${it.detalle ? ` <span style="color:#666">· ${esc(it.detalle)}</span>` : ''}${origenPaquetes(it)}</td>
       <td class="chica n">${num(it.cantidad)}</td>
       <td class="prep"></td>
       <td class="obs">${esc(it.motivo || '')}</td>
@@ -150,49 +157,93 @@ function textoWhatsApp(p, cliente, empresaNombre) {
 /* ------------------------------ Modales ------------------------------ */
 
 /**
- * CONFIRMAR UN PEDIDO CON PAQUETES SIN ARMAR (28/10/2026, pedido del dueño).
- * Confirmar no fracciona: aparta el granel de los paquetes que faltan, y se
- * fraccionan al cargar lo armado, por lo que se armó de verdad. Acá se avisa
- * cuánto granel se aparta. Toca stock: dos pasos y candado contra el doble clic.
+ * CONFIRMAR UN PEDIDO CON PAQUETES DE GRANEL (28/10/2026; origen elegible
+ * 4/12/2026, pedido del dueño). Cada paquete sale DEL PRODUCTO MADRE por
+ * defecto —al confirmar se aparta su granel y se fraccionan al cargar lo
+ * armado— o, si se elige, de los que ya están envasados. Lo que no alcance de
+ * un lado sale del otro: la cuenta la hace la API y acá se vuelve a pedir al
+ * cambiar un renglón. Toca stock: dos pasos y candado contra el doble clic.
  */
-function ConfirmarConGranelModal({ p, orden, onConfirmar, onCerrar }) {
+function ConfirmarConGranelModal({ p, orden: inicial, onConfirmar, onCerrar }) {
+  const [orden, setOrden] = useState(inicial);
+  const [envasados, setEnvasados] = useState([]);
+  const [calculando, setCalculando] = useState(false);
+  const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const enVuelo = useRef(false);
-  const kg = orden.fraccionar.reduce((a, f) => a + f.kg, 0);
+  const ultimo = useRef(0);
+  /* Solo los paquetes que el granel puede armar: sin granel no hay nada que elegir. */
+  const paquetes = orden.paquetes.filter((r) => r.capacidad > 0);
+  const kg = paquetes.reduce((a, r) => a + r.kg, 0);
   const cortos = orden.items.filter((it) => !it.alcanza);
+
+  const elegir = async (clave, desdeEnvasados) => {
+    const lista = desdeEnvasados ? [...envasados, clave] : envasados.filter((c) => c !== clave);
+    setEnvasados(lista);
+    const n = ++ultimo.current;
+    setCalculando(true);
+    try {
+      const o = await ventasApi.orden(p.id, lista);
+      if (n === ultimo.current) { setOrden(o); setError(''); }
+    } catch (e) {
+      if (n === ultimo.current) setError(errorMsg(e));
+    } finally {
+      if (n === ultimo.current) setCalculando(false);
+    }
+  };
 
   const confirmar = async () => {
     if (enVuelo.current) return;
     enVuelo.current = true; setGuardando(true);
-    try { await onConfirmar(); } finally { enVuelo.current = false; setGuardando(false); }
+    try { await onConfirmar(envasados); } finally { enVuelo.current = false; setGuardando(false); }
   };
 
   return (
     <ModalShell
       title={`Confirmar ${p.codigo}`}
+      wide
       onClose={onCerrar}
       footer={[
         { texto: 'Cancelar', clase: 'btn-ghost', onClick: onCerrar },
-        { texto: guardando ? 'Confirmando…' : 'Confirmar y reservar', clase: 'btn-primary', onClick: confirmar, disabled: guardando },
+        { texto: guardando ? 'Confirmando…' : 'Confirmar y reservar', clase: 'btn-primary', onClick: confirmar, disabled: guardando || calculando || !!error },
       ]}
     >
       <div className={s.hint} style={{ marginTop: 0 }}>
-        Faltan paquetes armados. Al confirmar se <strong>reserva el granel</strong> para armarlos; se fraccionan recién
-        al <strong>cargar lo armado</strong>, por lo que se arme de verdad. Lo que no se arme vuelve al granel al cerrar el pedido.
+        Los paquetes salen del <strong>producto madre</strong>: al confirmar se reserva su granel y se fraccionan al{' '}
+        <strong>cargar lo armado</strong>, por lo que se arme de verdad; lo que no se arme vuelve al granel al cerrar el pedido.
+        Si conviene usar los que ya están envasados, cambialo en el renglón. Lo que no alcance de un lado sale del otro.
       </div>
-      <Table cols={[{ h: 'Se arma' }, { h: 'Paquetes', num: true }, { h: 'Granel que se reserva', num: true }]}>
-        {orden.fraccionar.map((f) => (
-          <tr key={`${f.nombre}-${f.tam}`}>
-            <td>{f.nombre} · <strong>{f.tam}</strong></td>
-            <td className={s.num}>{num(f.paquetes, 0)}</td>
-            <td className={s.num}>{num(f.kg, 3)} kg</td>
+      <Table cols={[
+        { h: 'Paquete' }, { h: 'Pedidos', num: true }, { h: 'Sale de' },
+        { h: 'Se fraccionan', num: true }, { h: 'Envasados', num: true }, { h: 'Granel que se reserva', num: true },
+      ]}>
+        {paquetes.map((r) => (
+          <tr key={r.clave}>
+            <td>{r.nombre} · <strong>{r.tam}</strong></td>
+            <td className={s.num}>{num(r.pedidos, 0)}</td>
+            <td>
+              {r.armados > 0 ? (
+                <select
+                  aria-label={`De dónde salen ${r.nombre} ${r.tam}`}
+                  value={r.desdeEnvasados ? 'envasados' : 'madre'}
+                  onChange={(e) => elegir(r.clave, e.target.value === 'envasados')}
+                >
+                  <option value="madre">Del producto madre</option>
+                  <option value="envasados">De los envasados (hay {num(r.armados, 0)})</option>
+                </select>
+              ) : 'Del producto madre (no hay envasados)'}
+            </td>
+            <td className={s.num}>{num(r.armar, 0)}</td>
+            <td className={s.num}>{num(r.deArmados, 0)}</td>
+            <td className={s.num}>{num(r.kg, 3)} kg</td>
           </tr>
         ))}
       </Table>
       <div className={s.hint}>En total se reservan <strong>{num(kg, 3)} kg</strong> de granel.</div>
+      {error && <div className={cx(s.callout, s.warn)}>No se pudo recalcular: <strong>{error}</strong></div>}
       {cortos.length > 0 && (
         <div className={cx(s.callout, s.warn)}>
-          Aun con el granel, {cortos.length} renglón(es) no alcanzan: {cortos.map((it) => it.nombre + (it.detalle ? ` (${it.detalle})` : '')).join(', ')}.
+          Aun con el granel y los envasados, {cortos.length} renglón(es) no alcanzan: {cortos.map((it) => it.nombre + (it.detalle ? ` (${it.detalle})` : '')).join(', ')}.
           Si el control de stock está prendido para esos productos, la confirmación va a frenar.
         </div>
       )}
@@ -351,10 +402,11 @@ export function PresupuestosPanel({ tienda = false }) {
 
   /**
    * CONFIRMAR (reserva el stock). Si el pedido lleva paquetes de un granel que
-   * no están todos armados, se reserva su granel y se fraccionan al cargar lo
-   * armado (28/10/2026, pedido del dueño): antes se muestra cuánto granel se
-   * aparta, y se confirma en un segundo paso. Sin nada para armar —o sin
-   * reserva de stock en la configuración— confirma directo, como siempre.
+   * se pueden armar, salen del producto madre (4/12/2026): se reserva su granel
+   * y se fraccionan al cargar lo armado. Antes se muestra de dónde sale cada
+   * paquete —se puede elegir usar los envasados— y se confirma en un segundo
+   * paso. Sin nada para armar —o sin reserva de stock en la configuración—
+   * confirma directo, como siempre.
    */
   const confirmar = async (p) => {
     if (ocupado) return;
@@ -614,10 +666,10 @@ export function PresupuestosPanel({ tienda = false }) {
           p={modal.p}
           orden={modal.orden}
           onCerrar={() => setModal(null)}
-          onConfirmar={async () => {
+          onConfirmar={async (envasados) => {
             const ok = await accion(
-              () => ventasApi.confirmarPresupuesto(modal.p.id, ctx.usuarioId),
-              'Confirmado y reservado: los paquetes que faltan se fraccionan al cargar lo armado.',
+              () => ventasApi.confirmarPresupuesto(modal.p.id, ctx.usuarioId, envasados),
+              'Confirmado y reservado: lo que sale del producto madre se fracciona al cargar lo armado.',
             );
             if (ok) setModal(null);
           }}

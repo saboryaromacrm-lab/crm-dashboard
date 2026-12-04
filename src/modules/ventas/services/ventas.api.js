@@ -265,8 +265,8 @@ export const ventasApi = {
   crearPresupuesto: (data) => httpClient.post('/presupuestos', data),
   enviarPresupuesto: (id) => httpClient.post(`/presupuestos/${id}/enviar`, {}),
   reabrirPresupuesto: (id) => httpClient.post(`/presupuestos/${id}/reabrir`, {}),
-  /** `operadorId`: quién fracciona los paquetes que falten armar (3/10/2026). */
-  confirmarPresupuesto: (id, usuarioId) => httpClient.post(`/presupuestos/${id}/confirmar`, { usuarioId }),
+  /** `envasados`: claves «producto:paquete» de los paquetes de granel que salen de los ya envasados; el resto, del madre. */
+  confirmarPresupuesto: (id, usuarioId, envasados) => httpClient.post(`/presupuestos/${id}/confirmar`, { usuarioId, envasados }),
   /** Lo armado; los paquetes armados con el granel reservado se fraccionan acá, con quién lo hizo. */
   armarPresupuesto: (id, items, usuarioId, operadorId) => httpClient.post(`/presupuestos/${id}/armar`, {
     items, usuarioId, operadorId: operadorId || undefined,
@@ -277,7 +277,8 @@ export const ventasApi = {
   /* Órdenes web (pedidos del sitio en estado pendiente).
      El CONTADOR de pendientes no está acá: lo pollea `@core/services/ordenesWeb.js`,
      que es el único que habla con ese endpoint (badge del sidebar + alerta). */
-  orden: (id) => httpClient.get(`/presupuestos/${id}/orden`),
+  /** Con `envasados`, la vista previa de los paquetes de granel con ese origen elegido. */
+  orden: (id, envasados) => httpClient.get(`/presupuestos/${id}/orden${qs({ envasados: envasados?.join(',') })}`),
   aceptarOrden: (id, data) => httpClient.post(`/presupuestos/${id}/aceptar`, data),
 
   /* Configuración (la lectura viaja con el bootstrap). */
