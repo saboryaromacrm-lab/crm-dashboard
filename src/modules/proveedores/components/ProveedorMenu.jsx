@@ -17,13 +17,13 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { cx } from '@shared/utils/classNames.js';
 import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import { telefonoWa } from '@modules/ventas/domain/constants.js';
-import { envasesDelRenglon, nombreEnvase } from '@modules/productos/domain/bulto.js';
+import { cuantoEntro } from '@modules/productos/domain/bulto.js';
 import { fmtTam } from '@modules/productos/domain/format.js';
 import { abrirWhatsApp } from '@shared/utils/whatsapp.js';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { provApi } from '../services/proveedores.api.js';
-import { ModalShell, Table, diasCalendario, hace, money, num, fmtFecha, s } from './ui.jsx';
+import { ModalShell, Table, diasCalendario, hace, money, fmtFecha, s } from './ui.jsx';
 
 const TIPO = { factura: 'Factura', remito: 'Remito', liquidacion: 'Liquidación' };
 const cant = (n, tipo) => `${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 })}${tipo === 'granel' ? ' kg' : ''}`;
@@ -161,21 +161,6 @@ export function IngresosProveedorModal({ proveedorId, nombre }) {
       </Table>
     </ModalShell>
   );
-}
-
-/**
- * Lo que entró de un producto, como la factura: «4 bultos × 14 u. (56 u.)»,
- * «2 bolsas × 25 kg (50 kg)», «3 displays × 12 u. (36 u.)» o «56 u.»; lo
- * bonificado, aparte («2 bultos × 12 u. + 2 u. sin cargo (26 u.)», «18 u. (3 sin cargo)»).
- */
-function cuantoEntro(it) {
-  const granel = it.granel && !it.tamKg;
-  const uni = granel ? 'kg' : 'u.';
-  const total = `${num(it.cantidad, 3)} ${uni}`;
-  const gratis = Number(it.sinCargo) || 0;
-  const env = envasesDelRenglon(it.cantidad - gratis, { porBulto: it.porBulto, porDisplay: it.porDisplay, granel });
-  if (!env) return gratis ? `${total} (${num(gratis, 3)} sin cargo)` : total;
-  return `${env.n} ${nombreEnvase(env.n, env.envase)} × ${num(env.tam, 3)} ${uni}${gratis ? ` + ${num(gratis, 3)} ${uni} sin cargo` : ''} (${total})`;
 }
 
 /**

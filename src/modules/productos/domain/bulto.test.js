@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  cuantoEntro,
   BULTO, bultoDe, bultoOfrecible, valorPresentacion, cambioPresentacion, bultosDe, unidadesDeBultos, bultosPartidos, kgBolsa,
   bultoDelProveedor, bultoTexto, unidadPedido, indiceDisponible, estimarPedido, totalesPedido, displaysDe, envasesDelRenglon, nombreEnvase,
 } from './bulto.js';
@@ -156,4 +157,12 @@ test('displaysDe: el display del formato solo si da justo (0203)', () => {
   assert.equal(displaysDe({ cantidad: 144 }), null);
   assert.equal(displaysDe({ cantidad: 140, porDisplay: 12 }), null);
   assert.equal(displaysDe({ cantidad: 12, porDisplay: 12 }), null);
+});
+
+test('cuantoEntro: como la factura, con lo bonificado aparte (9/12/2026, último ingreso en la orden de pedido)', () => {
+  assert.equal(cuantoEntro({ cantidad: 42, porBulto: 21 }), '2 bultos × 21 u. (42 u.)');
+  assert.equal(cuantoEntro({ cantidad: 44, sinCargo: 2, porBulto: '21' }), '2 bultos × 21 u. + 2 u. sin cargo (44 u.)');
+  assert.equal(cuantoEntro({ cantidad: 50, porBulto: 25, granel: true }), '2 bolsas × 25 kg (50 kg)');
+  assert.equal(cuantoEntro({ cantidad: 7, porBulto: 21 }), '7 u.');
+  assert.equal(cuantoEntro({ cantidad: 18, sinCargo: 3 }), '18 u. (3 sin cargo)');
 });

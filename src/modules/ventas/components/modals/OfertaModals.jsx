@@ -15,6 +15,7 @@ import { describirOferta } from '../../domain/ofertas.js';
 import { competidorasDe, faltaParaMedir, simularAlcance, simularCombo, simularTicket, unidadesQueDisparan } from '../../domain/impactoOferta.js';
 import { Btn, ModalShell, money, s } from '../ui.jsx';
 import { DiasSemana } from '../DiasSemana.jsx';
+import { env } from '@core/config/env.js';
 
 /** «efectivo» / «efectivo o transferencia», como lo dice la caja. */
 const textoMedios = (csv) => String(csv || '').split(',').map((m) => m.trim()).filter(Boolean)
@@ -464,7 +465,7 @@ function FichaVencimiento({ v }) {
 }
 
 export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActivas = [], onListo, vencimiento = null }) {
-  const { closeModal, act, toast, sucursales, listasCatalogo } = useVentas();
+  const { closeModal, openModal, act, toast, sucursales, listasCatalogo } = useVentas();
   const editando = !!oferta?.id;
   /* Las listas del formato de venta, para elegir sobre cuáles corre (0065). */
   const listas = listasCatalogo?.listas ?? [];
@@ -623,6 +624,8 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
       }
     }
     onListo?.();
+    /* Recién creada, el link para compartirla en la tienda (5/12/2026), si puede salir ahí. */
+    if (!editando && res?.id && !vencimiento && puedeIrALaTienda(res)) openModal('linkTiendaOferta', { oferta: res });
   };
 
   return (
@@ -863,6 +866,63 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
 
         {/* --- EN VIVO --- */}
         <VistaPrevia oferta={enVivo} items={items} costos={costos} listas={listas} competidoras={competidoras} idPropia={oferta?.id ?? null} />
+      </div>
+    </ModalShell>
+  );
+}
+
+/**
+ * ¿Se ofrece el link? Combos y ofertas al ticket son de caja por definición: ni se ofrecen.
+ * Las «solo en efectivo» sí (5/12/2026, Lucas: «yo quiero que efectivo igual se cree el link»): link con aviso de que la tienda no muestra su precio.
+ */
+export const puedeIrALaTienda = (o) => !!o && o.tipo !== 'combo' && o.tipo !== 'ticket';
+
+const NOMBRE_TIENDA = { minorista: 'Tienda minorista', mayorista: 'Tienda mayorista' };
+
+/**
+ * EL LINK DE LA OFERTA PARA COMPARTIR (5/12/2026, pedido del dueño). Uno por
+ * tienda donde sale: si queda en un solo producto lleva a su página; si en
+ * varios, a la sección con solo esos. Es un link medible: deja la tienda en su
+ * modo y lo que entra por él se ve en Tienda online › Métricas › Links.
+ */
+export function LinkTiendaOfertaModal({ oferta }) {
+  const { closeModal } = useVentas();
+  const [r, setR] = useState(null);
+  const [error, setError] = useState('');
+  const [copiado, setCopiado] = useState('');
+  useEffect(() => {
+    ventasApi.linksOferta(oferta.id).then(setR).catch((e) => setError(errorMsg(e)));
+  }, [oferta.id]);
+  const urlDe = (l) => `${env.tiendaUrl}/l/${l.codigo}`;
+  const copiar = async (l) => {
+    try { await navigator.clipboard.writeText(urlDe(l)); setCopiado(l.codigo); } catch { setError('No se pudo copiar: seleccioná el link y copialo a mano.'); }
+  };
+  return (
+    <ModalShell title={`Link para la tienda — ${oferta.nombre}`} onClose={closeModal} size="sm" footer={[{ texto: 'Listo', clase: 'btn-primary', onClick: closeModal }]}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {!r && !error && <div className={s.muted}>Armando el link…</div>}
+        {error && <div className={cx(s.callout, s.warn)}>{error}</div>}
+        {r?.motivo && <div className={cx(s.callout, s.warn)}><strong>No sale en la tienda.</strong> {r.motivo}</div>}
+        {r?.aviso && <div className={cx(s.callout, s.warn)}>{r.aviso}</div>}
+        {r?.links.map((l) => (
+          <div key={l.modo} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong>{NOMBRE_TIENDA[l.modo]}</strong>
+            <span className={s.muted} style={{ fontSize: 12 }}>
+              {l.producto ? <>Lleva directo a <strong>{l.producto}</strong>.</> : <>Lleva a una sección con los <strong>{l.productos} productos</strong> de la oferta.</>}
+            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <input readOnly value={urlDe(l)} onFocus={(e) => e.target.select()} aria-label={`Link de la ${NOMBRE_TIENDA[l.modo]}`} style={{ flex: '1 1 220px', minWidth: 0 }} />
+              <Btn small variant="btn-primary" onClick={() => copiar(l)}>{copiado === l.codigo ? '✓ Copiado' : 'Copiar'}</Btn>
+              <Btn small onClick={() => window.open(urlDe(l), '_blank', 'noopener')}>Abrir</Btn>
+            </div>
+          </div>
+        ))}
+        {r?.links.length > 0 && (
+          <div className={s.hint} style={{ margin: 0 }}>
+            Las visitas y los pedidos que entren por este link se ven en Tienda online › Métricas › Links.
+            Cuando la oferta termine, el link sigue abriendo la tienda, ya sin la oferta.
+          </div>
+        )}
       </div>
     </ModalShell>
   );

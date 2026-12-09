@@ -34,6 +34,7 @@ import { TIPOS_OFERTA, MEDIOS_PAGO } from '../domain/constants.js';
 import { describirOferta } from '../domain/ofertas.js';
 import { FILTROS_ESTADO, FILTROS_ORIGEN, ORDENES_OFERTA, correEnSucursal, cuandoDias, situacionOferta, textoSituacion } from '../domain/ofertasLista.js';
 import { PanelHead, Table, Btn, usePaginado, money, num, s } from '../components/ui.jsx';
+import { puedeIrALaTienda } from '../components/modals/OfertaModals.jsx';
 
 const fecha = (iso) => new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: '2-digit' });
 /** Un día 'AAAA-MM-DD' (la última venta) en corto, sin correrse por el huso. */
@@ -378,6 +379,11 @@ export function OfertasPanel() {
               <td>
                 <div className={s['row-actions']}>
                   <Btn small onClick={() => abrirForm(o)}>Editar</Btn>
+                  {puedeIrALaTienda(o) && (est.id === 'vigente' || est.id === 'programada') && (
+                    <Btn small onClick={() => openModal('linkTiendaOferta', { oferta: o })} title="El link para compartir la oferta en la tienda online">
+                      Link tienda
+                    </Btn>
+                  )}
                   <Btn variant="btn-delete" small onClick={() => openModal('borrarOferta', { oferta: o, onListo: cargar })}>
                     Eliminar
                   </Btn>

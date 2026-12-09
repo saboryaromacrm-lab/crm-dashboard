@@ -6,8 +6,8 @@ import { telefonoWa } from '@modules/ventas/domain/constants.js';
 import { abrirWhatsApp } from '@shared/utils/whatsapp.js';
 import { useBreakpoint } from '@core/hooks/useBreakpoint.js';
 import { useProductos } from '../../context/ProductosContext.jsx';
-import { bultoDelProveedor, bultoTexto, estimarPedido, formatoDelProveedor, indiceDisponible, totalesPedido, unidadPedido } from '../../domain/bulto.js';
-import { money } from '../../domain/format.js';
+import { bultoDelProveedor, bultoTexto, cuantoEntro, estimarPedido, formatoDelProveedor, indiceDisponible, totalesPedido, unidadPedido } from '../../domain/bulto.js';
+import { fmtFechaVenc, money } from '../../domain/format.js';
 import { norm } from '../CatalogoPicker.jsx';
 import { ModalShell } from '../Modal.jsx';
 import { sucursalOptions } from '../selectOptions.jsx';
@@ -32,6 +32,16 @@ import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
  * Lo anotado guarda sus renglones (0235, 19/11/2026, pedido del dueño): la
  * próxima orden muestra debajo de la cantidad de cada producto cuánto se pidió
  * esa vez (20/11: también de los copiados antes, leyendo su texto).
+ * Debajo va también lo que LLEGÓ la última vez de cada producto (9/12/2026,
+ * pedido del dueño): muchos proveedores se piden por su web, sin orden de
+ * pedido, y lo que importa es cuánto entró. Sale de las facturas, remitos y
+ * liquidaciones que ingresaron stock.
+ *
+ * «HICE EL PEDIDO ONLINE» (9/12/2026, pedido del dueño): al que se le pide
+ * por su web se cargan igual las cantidades y el botón lo anota en
+ * Proveedores › Pedidos con sus renglones, igual que un pedido mandado desde
+ * acá (Solicitado, «Pedido enviado»): la próxima orden lo muestra como
+ * «Pedido anterior». Sin copiar ni mandar nada, y sin volver a preguntar al cerrar.
  *
  * RECORDATORIOS DEL PROVEEDOR (0181, 19/10/2026, pedido del dueño): una nota
  * por proveedor («mínimo 3 bultos», «no manda los martes») arriba de todo,
@@ -168,6 +178,8 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
   /** «¿Lo anotás en Proveedores › Pedidos?» antes de cerrar o cambiar de proveedor: `{ luego }` = qué hacer después, o null. */
   const [pregunta, setPregunta] = useState(null);
   const anotando = useRef(false);
+  /** Lo que se anotó con «Hice el pedido online» (el texto de la lista en ese momento): con la lista igual, cerrar no pregunta. */
+  const [anotadoOnline, setAnotadoOnline] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   /** Lo último que se guardó como «pedido anterior» en esta ventana: copiar dos veces lo mismo no repite el envío. */
   const guardado = useRef('');
@@ -196,6 +208,20 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
     return () => { vivo = false; };
   }, [provId, store]);
   const delElegido = anterior?.provId === provId ? anterior : null;
+  /** Lo último que llegó de cada producto: { provId, porProducto: Map(productoId → renglones) }. */
+  const [llegado, setLlegado] = useState(null);
+  useEffect(() => {
+    if (!provId) return undefined;
+    let vivo = true;
+    store.ultimoIngresoPorProducto(provId).then((r) => {
+      if (!vivo) return;
+      const porProducto = new Map();
+      for (const x of (r.ok ? r.data?.productos : null) ?? []) porProducto.set(x.productoId, [...(porProducto.get(x.productoId) ?? []), x]);
+      setLlegado({ provId, porProducto });
+    });
+    return () => { vivo = false; };
+  }, [provId, store]);
+  const llegadoDe = (id) => (llegado?.provId === provId ? llegado.porProducto.get(id) : null);
   /*
    * EL PEDIDO ANTERIOR, PRODUCTO POR PRODUCTO (20/11/2026, pedido del dueño:
    * debajo de cada cantidad, no en un recuadro aparte). Sale de los renglones
@@ -293,7 +319,7 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
   const mensaje = editado ? editado.texto : armado;
   const listaCambio = !!editado && editado.base !== armado;
 
-  const limpiarPara = (v) => { setProvId(v); setCant({}); setOrden([]); setQ(''); setCategoria(''); setEditado(null); };
+  const limpiarPara = (v) => { setProvId(v); setCant({}); setOrden([]); setQ(''); setCategoria(''); setEditado(null); setAnotadoOnline(null); };
   const editar = (texto) => setEditado((e) => ({ texto, base: e?.base ?? armado }));
   /** Enteros (unidades, bolsas); kg con coma en el granel sin bolsa; en los bultos pares, también medio (0,5). */
   const cargar = (x, texto) => {
@@ -338,7 +364,8 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
    * sigue). Con candado (`useRef`): dos clics no anotan dos veces.
    */
   const conPregunta = (luego) => {
-    if (puedeAnotar && proveedor && mensaje.trim()) setPregunta({ luego });
+    const yaOnline = !!anotadoOnline && anotadoOnline.provId === provId && anotadoOnline.armado === armado && !editado;
+    if (puedeAnotar && proveedor && mensaje.trim() && !yaOnline) setPregunta({ luego });
     else luego();
   };
   const cerrar = () => { if (!pregunta) conPregunta(salir); };
@@ -349,10 +376,7 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
       if (anotando.current) return;
       anotando.current = true;
       setOcupado(true);
-      const r = await store.anotarPedidoProveedor(
-        proveedor.id, mensaje,
-        pedidos.map(({ x, n }) => ({ productoId: x.id, cantidad: n, unidad: unidadPedido(x.p, x.bulto, n) })),
-      );
+      const r = await store.anotarPedidoProveedor(proveedor.id, mensaje, renglonesAnotar());
       anotando.current = false;
       setOcupado(false);
       if (!r.ok) { toast(`No quedó anotado en Proveedores › Pedidos: ${r.error}`, 'err'); return; }
@@ -363,6 +387,29 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
     setPregunta(null);
     luego();
   };
+
+  /** Los renglones como los guarda Proveedores › Pedidos (0235): lo que muestra «Pedido anterior» la próxima vez. */
+  const renglonesAnotar = () => pedidos.map(({ x, n }) => ({ productoId: x.id, cantidad: n, unidad: unidadPedido(x.p, x.bulto, n) }));
+  /**
+   * «Hice el pedido online»: anota en el acto lo cargado en la lista, con una
+   * nota que dice que fue online (no el saludo y el cierre del mensaje, que
+   * nadie mandó). Mismo candado que la pregunta al cerrar.
+   */
+  const anotarOnline = async () => {
+    if (anotando.current || !proveedor || !lineas.length) return;
+    anotando.current = true;
+    setOcupado(true);
+    const nota = [`Pedido hecho online - ${hoy()}`, '', ...lineas, '', totalesPedido(renglones)].join('\n');
+    const r = await store.anotarPedidoProveedor(proveedor.id, nota, renglonesAnotar());
+    anotando.current = false;
+    setOcupado(false);
+    if (!r.ok) { toast(`No quedó anotado: ${r.error}`, 'err'); return; }
+    setAnotadoOnline({ provId, armado, fecha: new Date() });
+    toast(r.data?.yaEstaba === 'pedido'
+      ? `Pedido online anotado en la tarjeta de ${proveedor.nombre}, que ya estaba en Pedido.`
+      : `Pedido online anotado en Proveedores › Pedidos › Solicitado, con «Pedido enviado»${r.data?.yaEstaba ? ' (en la tarjeta que ya tenía)' : ''}.`, 'ok');
+  };
+  const onlineAlDia = !!anotadoOnline && anotadoOnline.provId === provId && anotadoOnline.armado === armado;
 
   /** Lo copiado o mandado pasa a ser el «pedido anterior» de este proveedor (pisa al que había). */
   const guardarComoUltimo = () => {
@@ -481,6 +528,7 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
                     const sug = sugerido(x);
                     const uni = unidadPedido(x.p, x.bulto, 2);
                     const previo = previoAnterior?.de(x);
+                    const llego = llegadoDe(x.id);
                     return (
                       <tr key={x.id}>
                         <td>
@@ -514,6 +562,11 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
                           {previo && (
                             <div className={s.hint} style={{ margin: '4px 0 0' }}>
                               Pedido anterior: <strong>{fmtN(previo.cantidad)} {previo.unidad}</strong>
+                            </div>
+                          )}
+                          {llego?.length > 0 && (
+                            <div className={s.hint} style={{ margin: '4px 0 0' }} title="Lo que entró en la última factura, remito o liquidación de este proveedor con ese producto">
+                              Último ingreso: <strong>{llego.map((r) => `${cuantoEntro(r)}${r.tamKg ? ` de ${fmtN(r.tamKg)} kg` : ''}`).join(' + ')}</strong> · {fmtFechaVenc(llego[0].fecha)}
                             </div>
                           )}
                         </td>
@@ -576,7 +629,20 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
                 <Btn onClick={enviarWhatsApp} disabled={!mensaje.trim() || !telefono} title={telefono ? `Abre el chat con ${proveedor.nombre}` : ''}>
                   Enviar por WhatsApp
                 </Btn>
+                {puedeAnotar && (
+                  <Btn
+                    id="orden-online" onClick={anotarOnline} disabled={!lineas.length || ocupado || onlineAlDia}
+                    title="Ya se lo pediste por su web: anotá lo cargado en la lista como pedido hecho"
+                  >
+                    {ocupado ? 'Anotando…' : onlineAlDia ? '✓ Anotado como online' : '🌐 Hice el pedido online'}
+                  </Btn>
+                )}
               </div>
+              {onlineAlDia && (
+                <div id="orden-online-ok" className={cx(s.callout, s.ok)} style={{ margin: 0 }}>
+                  Anotado como pedido online en Proveedores › Pedidos. La próxima orden lo muestra como «Pedido anterior». Si cambiás cantidades, lo podés volver a anotar.
+                </div>
+              )}
               {!telefono && (
                 <div className={s.hint} style={{ margin: 0 }}>
                   {proveedor.nombre} no tiene un celular válido en su ficha (Teléfono): cargalo en Proveedores para enviarle directo.
