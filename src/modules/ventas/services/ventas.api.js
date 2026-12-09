@@ -195,6 +195,8 @@ export const ventasApi = {
   /** El interruptor de las ofertas automáticas por vencimiento (23/11/2026): lo aplica en el acto. */
   ofertasAutomaticasVencimiento: (activas) => httpClient.put('/vencimientos/reglas/automaticas', { activas }),
   editarOferta: (id, o) => httpClient.patch('/ofertas/' + id, o),
+  /** El link para compartir la oferta en la tienda (5/12/2026): uno por tienda donde sale, o por qué no sale. */
+  linksOferta: (id) => httpClient.post(`/web/ofertas/${id}/links`, {}),
   borrarOferta: (id) => httpClient.delete('/ofertas/' + id),
 
   /* ---- Formato de venta: modalidad › lista + reglas de marca ----

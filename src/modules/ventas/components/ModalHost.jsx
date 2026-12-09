@@ -17,7 +17,7 @@ import {
   ModalidadFormModal, BorrarModalidadModal, ListaFormModal, BorrarListaModal, VerLogicaModal,
   ReglaMarcaFormModal, BorrarReglaMarcaModal,
 } from './modals/ListaModals.jsx';
-import { OfertaFormModal, BorrarOfertaModal } from './modals/OfertaModals.jsx';
+import { OfertaFormModal, BorrarOfertaModal, LinkTiendaOfertaModal } from './modals/OfertaModals.jsx';
 import { DetalleVentaModal, AnularVentaModal, NotaCreditoModal } from './modals/VentaModals.jsx';
 import { AtarMpModal, ExplicarMpModal } from './modals/ConciliacionMpModals.jsx';
 import { TransferenciaAProveedorModal } from './modals/TransferenciaAProveedor.jsx';
@@ -49,6 +49,7 @@ const REGISTRY = {
   borrarReglaMarca: BorrarReglaMarcaModal,
   ofertaForm: OfertaFormModal,
   borrarOferta: BorrarOfertaModal,
+  linkTiendaOferta: LinkTiendaOfertaModal,
   detalleVenta: DetalleVentaModal,
   // Conciliación MP (18/11/2026): atar a mano y explicar lo que queda de un solo lado.
   atarMp: AtarMpModal,

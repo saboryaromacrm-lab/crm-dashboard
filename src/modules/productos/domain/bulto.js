@@ -1,3 +1,5 @@
+import { num } from './format.js';
+
 /**
  * CUÁNTAS UNIDADES TRAE EL BULTO CERRADO de un producto (1/10/2026; compartido
  * desde el 5/10/2026). La misma cuenta que `bultoCerrado` en el servidor:
@@ -48,6 +50,23 @@ export function envasesDelRenglon(cantidad, { porBulto, porDisplay, granel } = {
 }
 /** «bulto»/«bultos», «bolsa»/«bolsas», «display»/«displays». */
 export const nombreEnvase = (n, envase) => (n === 1 ? envase : `${envase}s`);
+
+/**
+ * Lo que entró de un producto, como la factura: «4 bultos × 14 u. (56 u.)»,
+ * «2 bolsas × 25 kg (50 kg)», «3 displays × 12 u. (36 u.)» o «56 u.»; lo
+ * bonificado, aparte («2 bultos × 12 u. + 2 u. sin cargo (26 u.)», «18 u. (3 sin cargo)»).
+ * `it`: { cantidad, sinCargo, porBulto, porDisplay, granel, tamKg }. Lo usan
+ * «La última vez que entró» de Pedidos y el último ingreso de la orden de pedido.
+ */
+export function cuantoEntro(it) {
+  const granel = it.granel && !it.tamKg;
+  const uni = granel ? 'kg' : 'u.';
+  const total = `${num(it.cantidad, 3)} ${uni}`;
+  const gratis = Number(it.sinCargo) || 0;
+  const env = envasesDelRenglon(it.cantidad - gratis, { porBulto: it.porBulto, porDisplay: it.porDisplay, granel });
+  if (!env) return gratis ? `${total} (${num(gratis, 3)} sin cargo)` : total;
+  return `${env.n} ${nombreEnvase(env.n, env.envase)} × ${num(env.tam, 3)} ${uni}${gratis ? ` + ${num(gratis, 3)} ${uni} sin cargo` : ''} (${total})`;
+}
 
 /** Kg que trae la BOLSA de un granel: el formato de compra que fija el precio (o el más viejo). 0 = sin dato. */
 export function kgBolsa(p) {
