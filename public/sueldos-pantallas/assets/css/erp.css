@@ -1,8 +1,8 @@
 /* ============================================================================================
    PIEL DEL ERP PARA SUELDOS
-   Las pantallas de Sueldos (app.js, registros.js, styles.css, index.html y asistencia.html) se copian TAL CUAL de la
-   app de sueldos (scripts/sincronizar-sueldos.mjs) y no se editan: así un arreglo de la app llega volviendo a copiar.
-   Esta hoja es del ERP (el script no la toca) y se carga DESPUÉS de la de la app, así que manda sobre ella: la letra,
+   Las pantallas de Sueldos (app.js, registros.js, styles.css, index.html y asistencia.html) nacieron como copia de la
+   app de sueldos. Desde el 9/12/2026 la app se retiró (pedido del dueño: «todo queda en este ERP») y son del ERP: se
+   editan acá, ya no se vuelven a copiar. Esta hoja se carga DESPUÉS de styles.css, así que manda sobre ella: la letra,
    los colores, los botones, las tarjetas, las tablas y las ventanas quedan como en el resto del panel, y el menú de la
    app pasa a ser el submenú de la sección (columna en tarjeta blanca, o fila debajo del título).
    Es SOLO apariencia: no cambia nada de lo que hace cada pantalla. Si la app renombra una clase, lo que se pierde es

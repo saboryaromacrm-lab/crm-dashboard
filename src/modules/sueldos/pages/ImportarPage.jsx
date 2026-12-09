@@ -60,6 +60,9 @@ export function ImportarPage() {
   }
 
   const elegido = (id) => (enlaces[id] === null ? '' : String(enlaces[id]));
+  /* Si se cambió a mano, el «por qué» del servidor ya no vale: queda «Elegido a mano». */
+  const porque = (f) => (enlaces[f.id] === f.propuesto ? { por: f.por, detalle: f.detalle } : { por: 'mano', detalle: 'Elegido a mano' });
+  const cuenta = (por) => (vista?.fichas ?? []).filter((f) => porque(f).por === por).length;
   const usado = (pid, fichaId) => Object.entries(enlaces).some(([f, p]) => p === pid && Number(f) !== fichaId);
 
   return (
@@ -82,12 +85,20 @@ export function ImportarPage() {
           <tbody>{Object.keys(NOMBRES).map((t) => <tr key={t}><td>{NOMBRES[t]}</td><td>{vista.filas[t]}</td><td>{vista.hoy[t] || '—'}</td></tr>)}</tbody>
         </table>
         <h3>¿Quién es cada uno en el ERP?</h3>
-        <p className={s.aviso}>Es el empleado que se elige al dar un adelanto en la caja: así la app reconoce de quién es cada adelanto.
-          Si no está, se crea con el nombre de la ficha (después se ve en Sistema › Usuarios y roles › Empleados).</p>
+        <p className={s.ayuda}>Es el empleado que se elige al dar un adelanto en la caja: así Sueldos reconoce de quién es cada adelanto.
+          Si no está, se crea con el nombre de la ficha (después se ve en Sistema › Usuarios y roles › Empleados).
+          Lo más seguro son <b>sus adelantos</b>: los que la app trajo de la caja dicen a qué persona fueron.</p>
+        <p className={s.resumen}>
+          <span className={s.chipOk}>{cuenta('adelantos')} por sus adelantos</span>
+          <span className={s.chipOk}>{cuenta('nombre')} por nombre igual</span>
+          {cuenta('parecido') > 0 && <span className={s.chipRevisar}>{cuenta('parecido')} para revisar</span>}
+          {cuenta('nuevo') > 0 && <span className={s.chipNuevo}>{cuenta('nuevo')} se crean</span>}
+          {cuenta('mano') > 0 && <span className={s.chipOk}>{cuenta('mano')} elegidos a mano</span>}
+        </p>
         <table className={s.tabla}>
-          <thead><tr><th>Ficha de la app</th><th>Empleado del ERP</th></tr></thead>
+          <thead><tr><th>Ficha de la app</th><th>Empleado del ERP</th><th>Por qué</th></tr></thead>
           <tbody>{vista.fichas.map((f) => (
-            <tr key={f.id} className={f.activo ? '' : s.baja}>
+            <tr key={f.id} className={[f.activo ? '' : s.baja, { parecido: s.revisar, nuevo: s.nuevo }[porque(f).por] ?? ''].join(' ')}>
               <td>{f.nombre}{f.activo ? '' : ' (de baja)'}</td>
               <td><select value={elegido(f.id)} onChange={(e) => {
                 const v = e.target.value;
@@ -97,6 +108,7 @@ export function ImportarPage() {
                 <option value="">Sin enlazar</option>
                 {vista.personal.map((p) => <option key={p.id} value={p.id} disabled={usado(p.id, f.id)}>{p.nombre}{p.activo ? '' : ' (inactivo)'}</option>)}
               </select></td>
+              <td className={s.porque}>{porque(f).detalle}</td>
             </tr>))}</tbody>
         </table>
         <Button variant="contained" onClick={importar} disabled={estado.ocupado}>Importar</Button>

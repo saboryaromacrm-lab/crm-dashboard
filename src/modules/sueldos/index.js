@@ -6,7 +6,8 @@ import { LocalesPage } from './pages/LocalesPage.jsx';
 
 /**
  * SUELDOS — traído de la app de sueldos aparte (saboryaroma.com/sueldoscoff) el 9/12/2026, pedido del dueño.
- * Sus pantallas van tal cual en un marco (public/sueldos); el servidor es crm-api/src/sueldos.
+ * Sus pantallas van en un marco (public/sueldos-pantallas); el servidor es crm-api/src/sueldos. Desde el 9/12/2026 la
+ * app aparte se retiró: todo Sueldos vive acá y esas pantallas se editan en el ERP.
  * La clave `sueldos` no es de rol: la recibe en la sesión quien tiene acceso dado por el dueño en Sueldos → Usuarios
  * (crm-api/src/sueldos/acceso). El superadmin ve todo.
  */

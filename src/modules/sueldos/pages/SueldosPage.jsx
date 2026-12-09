@@ -1,6 +1,6 @@
 /**
  * SUELDOS — el marco. Las pantallas de la app de sueldos (public/sueldos-pantallas: index.html y asistencia.html, con
- * su app.js, registros.js y estilos, copiados tal cual por scripts/sincronizar-sueldos.mjs) viven en este iframe, en
+ * su app.js, registros.js y estilos; nacieron como copia de la app, retirada el 9/12/2026: ahora son del ERP) viven en este iframe, en
  * el mismo sitio que el panel. Sus pedidos a api.php & cía. los pasa public/sueldos-pantallas/puente.js a la API del
  * ERP (/api/sueldos/…) con la sesión de este panel, que se le presta acá (window.__erpSueldos): hay UNA sola sesión
  * y se cierra con el panel. Quien solo tiene la planilla de asistencias, o llega con ?planilla=1 (el botón de la app

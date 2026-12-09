@@ -16,7 +16,7 @@
 /* Importar */
 .pagina { display: grid; gap: 14px; }
 .pasos { margin: 0; padding-left: 20px; line-height: 2; }
-.tabla { border-collapse: collapse; width: 100%; max-width: 760px; background: var(--crm-color-surface, #fff); }
+.tabla { border-collapse: collapse; width: 100%; max-width: 980px; background: var(--crm-color-surface, #fff); }
 .tabla th, .tabla td { padding: 6px 10px; border-bottom: 1px solid var(--crm-color-border, #dde6de); text-align: left; }
 .tabla th { font-size: 12px; color: var(--crm-color-text-secondary, #56655c); }
 .tabla select { min-width: 240px; padding: 4px; }
@@ -25,3 +25,14 @@
 .ok { padding: 12px 16px; border-radius: 12px; background: var(--crm-color-primary-soft, #e7f2ea); }
 .barra { display: flex; justify-content: flex-end; gap: 18px; margin-bottom: 8px; }
 .ayuda { margin: 0; max-width: 760px; color: var(--crm-color-text-secondary, #56655c); }
+
+/* Importar › ¿Quién es cada uno? (9/12/2026): por qué se propone cada persona y qué hay que mirar */
+.resumen { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.chipOk, .chipRevisar, .chipNuevo { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.chipOk { background: var(--crm-color-primary-soft, #e7f2ea); color: var(--crm-color-primary, #166534); }
+.chipRevisar { background: #fff4d6; color: #8a5a00; }
+.chipNuevo { background: #eef2f7; color: #3b4a5e; }
+.revisar td { background: #fff9e8; }
+.nuevo td { background: #f6f8fb; }
+.porque { font-size: 12px; color: var(--crm-color-text-secondary, #56655c); }
+.revisar .porque { color: #8a5a00; font-weight: 600; }
