@@ -197,15 +197,17 @@ export function nombreDescuento(clave) {
  * (salvo `siempre` y los subtotales), con el detalle por rubro de los grupos
  * abiertos, y sin Ganancias/neto si ninguna columna es la empresa entera.
  */
-export function renglones(columnas, rubros = [], abiertos = new Set(), { empleados = [], sucursales = [] } = {}) {
+export function renglones(columnas, rubros = [], abiertos = new Set(), { empleados = [], sucursales = [], fichas = {} } = {}) {
   const empresa = columnas.some((c) => c.ganancias != null);
   const nombreRubro = (id) => rubros.find((r) => String(r.id) === String(id))?.nombre ?? `Rubro ${id}`;
-  /* Sueldos se abren por empleado (`e<id>`) o, sin planilla, por rubro de Gastos (`r<id>`) (4/11/2026). */
+  /* Sueldos se abren por persona de Sueldos (`s<id>`, desde diciembre 2026), por empleado de la planilla (`e<id>`)
+     o, sin planilla, por rubro de Gastos (`r<id>`) (4/11/2026). */
   const empleado = (id) => empleados.find((e) => `e${e.id}` === id);
   const nombreDe = (grupo, id) => {
     if (grupo === 'descuentosPor') return nombreDescuento(id)[0];
     if (grupo !== 'sueldosPor') return nombreRubro(id);
     if (id.startsWith('r')) return nombreRubro(id.slice(1));
+    if (id.startsWith('s')) return fichas[id] ?? `Persona ${id.slice(1)}`;
     return empleado(id)?.nombre ?? `Empleado ${id.slice(1)}`;
   };
   const notaDe = (grupo, id) => {
@@ -297,7 +299,7 @@ export function origenDe(datos, meses, clave) {
 
 const ORIGEN_TXT = {
   estimado: 'estimado', real: 'pago real', mixto: 'real en algunos locales',
-  empleados: 'planilla de empleados', gastos: 'cargado en Gastos', nada: 'sin cargar',
+  sueldos: 'de Sueldos', empleados: 'planilla de empleados', gastos: 'cargado en Gastos', nada: 'sin cargar',
 };
 export function textoOrigen(cuenta, clave = '') {
   const claves = Object.keys(cuenta);

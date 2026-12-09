@@ -1,0 +1,1230 @@
+<!-- GENERADO desde la app de sueldos @ 41c381c por crm-dashboard/scripts/sincronizar-sueldos.mjs. NO EDITAR A MANO. -->
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<script src="puente.js?v=1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="theme-color" content="#e8711a">
+<title>Asistencias · EMPLEADOS</title>
+<link rel="icon" type="image/jpeg" href="img/logo2.jpg">
+<link rel="stylesheet" href="assets/css/styles.css?v=111">
+<style>
+  /* ---- estilos propios del tablero ---- */
+  .asist-sec{display:inline-flex;border:1px solid var(--c-sb-border);border-radius:8px;overflow:hidden}
+  .asist-sec button{background:transparent;border:0;color:var(--c-sb-text);font-size:12px;font-weight:700;padding:7px 12px;min-height:30px;cursor:pointer}
+  .asist-sec button.act{background:var(--c-pri);color:#fff}
+  /* Vacaciones (se cargan en Registros): el día no se marca */
+  .asist td.celda.vacd{background:#eef8f1;cursor:default}
+  .asist td.celda .vac-ico{position:absolute;inset:0 0 22px 0;display:flex;align-items:center;justify-content:center;font-size:18px}
+  /* Quién cubre / a quién cubre (Registros) */
+  .asist td.celda .rp{position:absolute;top:2px;left:2px;right:2px;font-size:9px;font-weight:700;line-height:1.1;color:var(--c-info);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+  .asist-top{background:var(--c-sb-bg);color:#fff;padding:12px var(--pad);display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:30}
+  .asist-top img{width:34px;height:34px;object-fit:contain}
+  .asist-top h1{font-size:16px;margin:0;flex:1}
+  .asist-top a{color:var(--c-sb-text);font-size:12px}
+  .asist-yo{color:#fff;font-size:12px;font-weight:700;opacity:.9;white-space:nowrap}
+  .asist-top a:hover{color:#fff}
+  .asist-wrap{padding:var(--pad);max-width:100%}
+  /* Barra alineada al borde de la grilla (que ocupa todo el ancho) */
+  .asist-bar{display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap}
+  .vista-toggle{display:flex;border:1px solid var(--c-border-2);border-radius:8px;overflow:hidden}
+  .vt-btn{background:#fff;border:none;padding:8px 16px;font-size:12px;font-weight:600;color:var(--c-text-2);min-height:34px}
+  .vt-btn.act{background:var(--c-pri);color:#fff}
+  .asist-mes{font-size:15px;font-weight:700;min-width:170px;text-align:center}
+  .leyenda{display:flex;gap:16px;margin-left:auto;font-size:12px;color:var(--c-text-2);align-items:center}
+  .leyenda .dot{margin-right:5px}
+  /* Leyenda: mismo lenguaje visual que la grilla — lleno = vino, hueco = ausente.
+     La forma distingue sola, sin depender del color (daltonismo). */
+  .dot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:middle}
+  .dot.v{background:var(--c-success)}
+  .dot.r{background:#fff;border:3px solid var(--c-danger)}
+  /* La grilla scrollea adentro suyo: así el encabezado de días queda fijo
+     arriba y la barra de navegación nunca se va de pantalla. */
+  .grid-scroll{overflow:auto;background:#fff;border:1px solid var(--c-border);border-radius:12px;
+    max-height:calc(100vh - 190px);overscroll-behavior:contain;
+    width:100%}
+  @supports (height:100dvh){ .grid-scroll{max-height:calc(100dvh - 190px)} }
+
+  /* Ancho por columnas, no por reparto del navegador.
+     En una tabla, max-width sobre una celda NO se respeta: el ancho lo decide
+     el reparto de columnas. Por eso el control va sobre la tabla. */
+  .asist-wrap{--nom-w:210px; --cell-min:46px}
+  table.asist{
+    table-layout:fixed;
+    width:100%;
+    min-width:calc(var(--nom-w) + var(--cols,6) * var(--cell-min));
+    border-collapse:collapse;font-size:12px;
+  }
+  .asist th,.asist td{border-bottom:1px solid #f1f4f6;border-right:1px solid #f5f7f9;text-align:center;padding:0}
+  .asist thead th{background:var(--c-bg);font-size:10px;text-transform:uppercase;color:var(--c-muted);padding:8px 6px;white-space:nowrap;position:sticky;top:0}
+  .asist thead th.hoy{background:var(--c-warn-bg);color:var(--c-warn)}
+  /* Columna de nombres: una fila por franja, cada una con su etiqueta legible */
+  .asist .nom{position:sticky;left:0;background:#fff;text-align:left;padding:7px 12px;width:var(--nom-w);z-index:2;border-right:2px solid var(--c-border)}
+  .asist .nom .n{font-weight:700;font-size:13px;line-height:1.25;margin-bottom:3px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .asist .nom .fr{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .asist .nom .fr-t{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;
+    background:var(--c-bg);border:1px solid var(--c-border-2);color:var(--c-text-2);
+    padding:2px 6px;border-radius:5px;white-space:nowrap}
+  .asist .nom .fr-h{font-size:11px;color:var(--c-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .asist tbody tr.f2 .nom.nom2{border-top:1px dashed var(--c-border);padding-top:6px}
+  .asist tbody tr.f2 .nom2 .fr-t{background:#eaf1fb;border-color:#c3d6f0;color:var(--c-info)}
+
+  /* Casillero. El punto es el objetivo grande (es lo que más se toca) y el
+     chip de horario va abajo. El punto se pinta con ::before para que el
+     área tocable sea toda la celda sin que el círculo se vea enorme. */
+  .asist td.celda{position:relative;height:64px;padding:0;transition:background .1s}
+  @media (hover:hover){ .asist td.celda:hover{background:#fff7f0} }
+  .asist td.celda.hoy{background:#fffaf4}
+  .asist td.celda.mas{background:#f2f7fe}
+  .asist td.celda.menos{background:#fdf4f4}
+
+  .asist td.celda .dot{
+    position:absolute;inset:0 0 22px 0;width:auto;height:auto;margin:0;border:none;border-radius:0;
+    background:none;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .asist td.celda .dot::before{content:"";width:18px;height:18px;border-radius:50%;background:currentColor}
+  .asist td.celda .dot.v{color:var(--c-success)}          /* lleno  = vino    */
+  .asist td.celda .dot.r{color:var(--c-danger)}           /* hueco  = ausente */
+  .asist td.celda .dot.r::before{background:#fff;border:3.5px solid currentColor}
+  /* Franco: medio relleno violeta — ni "vino" (lleno) ni "se ausentó" (hueco
+     rojo). La forma lo distingue sola, sin depender del color. Si se pasa del
+     cupo del mes, pasa a rojo: cuenta como falta. */
+  .asist td.celda .dot.f{color:#7c5cd6}
+  .asist td.celda .dot.f::before{background:linear-gradient(90deg,currentColor 50%,#fff 50%);border:3px solid currentColor}
+  .asist td.celda .dot.f.fx{color:var(--c-danger)}
+  /* Franco POR FERIADO trabajado: el mismo medio relleno con una ★ */
+  .dot.ffer{position:relative}
+  .dot.ffer::after{content:"★";position:absolute;top:-7px;right:-7px;font-size:11px;line-height:1;color:#d99a00;text-shadow:0 0 2px #fff}
+  /* Feriado: el que no vino no tiene falta (gris, hueco) */
+  .leyenda .dot.fer{background:#fff;border:3px dashed #9aa5b1}
+  .asist td.celda .dot.fer{color:#9aa5b1}
+  .asist td.celda .dot.fer::before{background:#fff;border:3px dashed currentColor}
+  .asist thead th.fer{background:#fff4e0;color:#a35c00}
+  .asist thead th.fer .fer-i{display:block;font-size:11px;line-height:1}
+  .asist thead th.nolab{color:var(--c-muted);font-style:italic}
+  .dot.f{background:linear-gradient(90deg,#7c5cd6 50%,#fff 50%);border:3px solid #7c5cd6}
+  /* Contador de francos del mes, al lado del nombre */
+  .fr-cupo{display:inline-block;margin-top:4px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;
+    background:#f3efff;color:#5b3fb8;border:1px solid #d8ccf5;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .fr-cupo.pasa{background:#fef0f0;color:var(--c-danger);border-color:#f5c6c6}
+  .asist td.celda .dot:active{background:rgba(15,25,35,.06)}
+  .asist td.celda .dot:focus-visible{outline:2px solid var(--c-pri);outline-offset:-3px}
+
+  .hbtn{position:absolute;left:50%;transform:translateX(-50%);bottom:4px;
+    width:calc(100% - 8px);max-width:120px;
+    display:flex;align-items:center;justify-content:center;
+    min-height:19px;padding:0 3px;margin:0;border:1px solid var(--c-border-2);border-radius:6px;
+    background:var(--c-bg);color:var(--c-text-2);font-size:10px;font-weight:600;line-height:1;
+    cursor:pointer;font-variant-numeric:tabular-nums}
+  .hbtn:focus-visible{outline:2px solid var(--c-pri);outline-offset:1px}
+  .hbtn.on{border-color:#c3d6f0;background:#eaf1fb;color:var(--c-info);font-weight:700}
+  .celda.menos .hbtn.on{border-color:#f5c6c6;background:#fef0f0;color:var(--c-danger)}
+  .hbtn:disabled{visibility:hidden}            /* ausente: sin botón fantasma */
+  .hor-ayuda{font-size:11px;color:var(--c-muted);margin:0 0 12px}
+
+  /* Botón ↺ restablecer horarios pactados (junto al nombre) */
+  .nom-reset{background:none;border:1px solid var(--c-border-2);border-radius:6px;margin-left:7px;
+    font-size:12px;line-height:1;color:var(--c-text-2);cursor:pointer;padding:2px 6px;
+    vertical-align:middle;min-height:22px}
+  .nom-reset:hover{border-color:var(--c-pri);color:var(--c-pri);background:#fff7f0}
+  .nom-reset:focus-visible{outline:2px solid var(--c-pri);outline-offset:1px}
+
+  /* Domingo: día sin obligación. Guion neutro arriba, reloj siempre a mano */
+  .asist td.celda.dom{background:var(--c-bg-2)}
+  .asist td.celda.dom.mas{background:#f2f7fe}
+  .asist td.celda.dom .dom-off{position:absolute;inset:0 0 22px 0;display:flex;align-items:center;
+    justify-content:center;color:var(--c-border-2);font-size:16px;font-weight:700}
+  .asist td.celda.dom .hbtn{visibility:visible}
+
+  /* Día con turno EXTRA fuera del pactado: anillo azul en el punto */
+  .asist td.celda .dot.conex::before{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--c-info)}
+
+  /* Pantallas grandes: la grilla ocupa todo el ancho, así que el contenido
+     escala para no quedar flotando en celdas enormes */
+  @media (min-width:1200px){
+    .asist-wrap{--nom-w:240px}
+    table.asist{font-size:13px}
+    .asist thead th{font-size:11px;padding:10px 6px}
+    .asist td.celda{height:78px}
+    .asist td.celda .dot{inset:0 0 28px 0}
+    .asist td.celda .dot::before{width:24px;height:24px}
+    .asist td.celda .dot.r::before{border-width:4px}
+    .asist .nom .n{font-size:14px}
+    .hbtn{min-height:22px;font-size:11px;bottom:6px}
+  }
+
+  /* Separar visualmente un empleado del siguiente */
+  .asist tbody tr.emp-ini > td{border-top:2px solid var(--c-border)}
+  .asist tbody tr:first-child > td{border-top:none}
+  .asist .nom .fr-h.sinh{color:var(--c-warn);background:var(--c-warn-bg);border:1px solid #fdd5b3;
+    padding:1px 6px;border-radius:5px;font-size:10px;font-weight:600}
+
+  /* Capas: el encabezado por encima del cuerpo, y la esquina por encima de todo */
+  .asist thead th{z-index:1}
+  .asist .nom{z-index:2}
+  .asist thead th.nom{z-index:3;background:var(--c-bg)}
+  .grid-scroll{-webkit-overflow-scrolling:touch}
+  @media(max-width:768px){
+    .asist-top{padding:10px 12px;gap:8px;flex-wrap:wrap}
+    .asist-top h1{font-size:14px;flex:1 1 100%;order:-1}
+    .asist-top img{width:30px;height:30px}
+    .asist-top .btn-sec{padding:7px 12px!important;font-size:12px;flex:1}
+    .asist-wrap{padding:10px}
+    .asist-bar{gap:8px;width:100%}
+    .vista-toggle{flex:1}
+    .vt-btn{flex:1}
+    .asist-mes{min-width:0;flex:1;font-size:13px}
+    .leyenda{gap:10px;font-size:11px;flex-wrap:wrap}
+    /* En 375px la semana completa entra justo: 96 + 6×44 = 360.
+       Por eso la franja se apila debajo del nombre en vez de ir al lado. */
+    .asist-wrap{padding:8px;--nom-w:96px; --cell-min:44px}
+    .asist .nom{padding:6px 7px}
+    .asist .nom .fr{flex-direction:column;align-items:flex-start;gap:2px}
+    .asist .nom .n{font-size:12px}
+    .asist .nom .fr{gap:4px}
+    .asist .nom .fr-t{font-size:8px;padding:1px 4px}
+    .asist .nom .fr-h{font-size:10px}
+    .asist td.celda{height:66px}
+    .hbtn{min-height:22px;font-size:11px}
+    .leyenda{margin-left:0;width:100%;font-size:11px}
+  }
+</style>
+<link rel="stylesheet" href="assets/css/erp.css?v=1">
+</head>
+<body style="background:var(--c-bg)">
+
+  <header class="asist-top">
+    <img src="img/logo.png" alt="">
+    <h1>Planilla de asistencias</h1>
+    <script>if(ERP_SUELDOS.v.puedeReg)document.write("\r\n    <div class=\"asist-sec\" role=\"tablist\">\r\n      <button type=\"button\" class=\"act\" id=\"secPlanilla\">Planilla<\/button>\r\n      <button type=\"button\" id=\"secRegistros\">Registros<\/button>\r\n    <\/div>\r\n    ")</script>
+    <script>if(ERP_SUELDOS.v.puedePago)document.write("<button class=\"btn-sec\" id=\"btnPago\" style=\"padding:7px 14px;min-height:30px\">+ Pago<\/button>")</script>
+    <script>if(ERP_SUELDOS.v.puedeTurno)document.write("<button class=\"btn-sec\" id=\"btnTurno\" style=\"padding:7px 14px;min-height:30px\">+ Turno<\/button>")</script>
+    <span class="asist-yo">👤 <script>(function(V){document.write(ERP_SUELDOS.esc(V.nombre))})(ERP_SUELDOS.v)</script></span>
+    <script>if(ERP_SUELDOS.v.tieneApp)document.write("<a href=\"/sueldos\" target=\"_top\">Ir a la app<\/a>")</script>
+    <a href="logout.php">Salir</a>
+  </header>
+
+  <div id="modalPago" class="modal-back"><div class="modal-card" id="modalPagoCard"></div></div>
+
+  <div class="asist-wrap" id="rgWrap" hidden><div id="rgMount"></div></div>
+  <div class="asist-wrap" id="plWrap">
+    <div class="asist-bar">
+      <div class="vista-toggle">
+        <button id="vMes" class="vt-btn">Mes</button>
+        <button id="vSem" class="vt-btn">Semana</button>
+      </div>
+      <button class="nav-btn" id="mesPrev" aria-label="Anterior">◀</button>
+      <div class="asist-mes" id="mesLabel"></div>
+      <button class="nav-btn" id="mesNext" aria-label="Siguiente">▶</button>
+      <button class="btn-sec" id="mesHoy">Hoy</button>
+      <div class="leyenda">
+        <span><span class="dot v"></span> Vino</span>
+        <span><span class="dot r"></span> Se ausentó</span>
+        <span id="leyFranco" hidden><span class="dot f"></span> Franco (cada turno = <b>1 franco</b> = 4,5 hs; día entero = 2) · <span class="dot f ffer"></span> por feriado trabajado</span>
+        <span id="leyFer" hidden><span class="dot fer"></span> Feriado: no es falta</span>
+      </div>
+    </div>
+    <div class="grid-scroll" id="grid"><div class="loader">Cargando…</div></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script src="assets/js/registros.js?v=98"></script>
+<script>
+(function () {
+  "use strict";
+  const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  const DSEM = ["D","L","M","X","J","V","S"];
+  const HOY = new Date();
+  let anio = HOY.getFullYear(), mes = HOY.getMonth();
+  let vista = "sem";                 // "mes" | "sem" — arranca en la semana actual
+  let ancla = new Date(HOY);         // fecha ancla de la vista semanal
+  let empleados = [], registros = {};
+  /* Francos marcados del MES entero (o de los dos meses que toca una semana):
+     empId -> Set("aaaa-mm-dd|franja"). El cupo es mensual, así que para saber
+     cuántos lleva y cuál se pasa no alcanza con la semana que se ve. */
+  let francosMarcados = {};
+  /* Vacaciones (empId -> [[desde, hasta]]) y reemplazos del período, cargados
+     en Registros. Solo para mostrar: no tienen horas ni plata. */
+  let vacP = {}, reempP = [];
+  /* Feriados del período (fecha -> {nombre, tipo}) y francos a favor de cada
+     uno por mes (empId -> {"aaaa-mm": n}): se suman al cupo de su ficha. */
+  let ferP = {}, compP = {}, francosFer = {};
+  // Permisos de quien está mirando (el servidor igual controla todo)
+  const PUEDE_MARCAR = !!ERP_SUELDOS.v.puedeMarcar, PUEDE_REG_EDITAR = !!ERP_SUELDOS.v.puedeRegEditar;
+
+  function getLunes(date) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const day = d.getDay(); const diff = day === 0 ? -6 : 1 - day;
+    d.setDate(d.getDate() + diff); return d;
+  }
+  function addDias(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+
+  /* Monto escrito a la argentina: "600.000" = seiscientos mil, "1.234,50"
+     con centavos. Copia exacta de leerMonto() de app.js — el campo numérico
+     del navegador leía "25.000" como 25. null = vacío · NaN = no se entiende. */
+  function leerMonto(txt) {
+    let s = String(txt == null ? "" : txt).trim().replace(/\s/g, "").replace(/^\$/, "");
+    if (s === "") return null;
+    if (s.includes(",")) {
+      if ((s.match(/,/g) || []).length > 1) return NaN;
+      if (s.lastIndexOf(".") > s.indexOf(",") || /,\d{3}$/.test(s)) return NaN;   // "1,000.50" / "1,000": no se adivina
+      s = s.replace(/\./g, "").replace(",", ".");
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+      s = s.replace(/\./g, "");
+    } else if ((s.match(/\./g) || []).length > 1) {
+      return NaN;
+    }
+    if (!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
+    return Number(s);
+  }
+
+
+  /* Anti-duplicados (igual que la app): la clave sale de lo que se carga */
+  let idemSemilla = Math.random().toString(36).slice(2, 10);
+  function claveIdem(accion, datos) {
+    let h = 2166136261;
+    for (const ch of accion + JSON.stringify(datos)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return `${idemSemilla}-${h.toString(36)}`;
+  }
+  const idemRenovar = () => { idemSemilla = Math.random().toString(36).slice(2, 10); };
+  const ERR_TURNO = { hora_invalida: "el horario no es válido", turno_vacio: "el turno empieza y termina a la misma hora",
+    turno_largo: "un turno no puede durar más de 16 horas", turno_superpuesto: "se pisa con otro turno de esa persona ese día",
+    monto_invalido: "el monto no es válido", fecha_invalida: "la fecha no es válida" };
+  const ERRORES_PL = {
+    cupo_francos: "no le quedan francos este mes (cupo de su ficha y francos a favor)",
+    de_vacaciones: "ese día está de vacaciones",
+    cubre_ese_dia: "ese día cubre a otra persona (cambialo en Registros)",
+    franco_domingo: "el domingo no hace falta franco",
+    tipo_sin_francos: "no tiene francos en su acuerdo",
+  };
+  let toastT;
+  function toast(msg, err) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", 2000);
+  }
+
+  // días lunes a sábado del período visible (mes o semana)
+  function diasPeriodo() {
+    const out = [];
+    if (vista === "mes") {
+      const ultimo = new Date(anio, mes + 1, 0).getDate();
+      for (let d = 1; d <= ultimo; d++) {
+        const dt = new Date(anio, mes, d);
+        out.push(dt);                          // domingos incluidos (sin obligación)
+      }
+    } else {
+      const lunes = getLunes(ancla);
+      for (let i = 0; i < 7; i++) out.push(addDias(lunes, i));  // lun a dom
+    }
+    return out;
+  }
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  const esHoy = (d) => d.getFullYear() === HOY.getFullYear() && d.getMonth() === HOY.getMonth() && d.getDate() === HOY.getDate();
+
+  async function cargar() {
+    let url = `api_asistencia.php?accion=list&anio=${anio}&mes=${mes}`;
+    if (vista === "sem") {
+      const lunes = getLunes(ancla);
+      url += `&desde=${iso(lunes)}&hasta=${iso(addDias(lunes, 6))}`;
+    }
+    const res = await fetch(url);
+    if (res.status === 401) { location.reload(); return; }
+    const d = await res.json();
+    empleados = d.empleados || [];
+    registros = d.registros || {};
+    francosMarcados = {};
+    for (const id in (d.francosMarcados || {})) francosMarcados[id] = new Set(d.francosMarcados[id]);
+    vacP = d.vacaciones || {};
+    reempP = d.reemplazos || [];
+    ferP = d.feriados || {};
+    compP = d.comp || {};
+    francosFer = d.francosFer || {};
+    render();
+  }
+
+  /* Un registro llega como 1/0, o como [estado,"desde","hasta",ajuste] si ese
+     día se cargó un horario propio y/o horas a mano. Estas funciones son la
+     única forma de leerlo, para que nada quede interpretando el formato por
+     su cuenta.
+       rango  = el horario real que hizo (desde–hasta)
+       ajuste = horas puestas A MANO (+3 / −2), el atajo rápido
+     Los dos conviven y se suman: son cosas distintas. */
+  function estadoDe(emp, fechaISO, franja) {
+    const r = registros[`${emp.id}|${fechaISO}|${franja}`];
+    if (r === undefined) return emp.def;      // sin registro => default del perfil
+    return Array.isArray(r) ? r[0] : r;
+  }
+  function rangoDe(emp, fechaISO, franja) {
+    const r = registros[`${emp.id}|${fechaISO}|${franja}`];
+    return (Array.isArray(r) && r[1] && r[2]) ? { desde: r[1], hasta: r[2] } : null;
+  }
+  function ajusteDe(emp, fechaISO, franja) {
+    const r = registros[`${emp.id}|${fechaISO}|${franja}`];
+    return Array.isArray(r) ? r2(+r[3] || 0) : 0;
+  }
+  // Franco: [0,"","",0,1] — es un "no vino" justificado, dentro del cupo del mes
+  function francoDe(emp, fechaISO, franja) {
+    const r = registros[`${emp.id}|${fechaISO}|${franja}`];
+    return Array.isArray(r) && +r[4] === 1;
+  }
+  /* Cupo del mes de su ficha, consumido en orden de fecha (misma regla que la
+     app del dueño): con horario cortado cada franja es medio día; con una sola
+     franja, el día entero. Lo que se pase del cupo cuenta como falta.
+     Los francos POR FERIADO trabajado (★) no gastan el cupo ni son falta. */
+  const ferIdP = (empId, kf) => +((francosFer[empId] || {})[kf] || 0);
+  const ferNombreP = (empId, fid) => { const c = (compP[empId] || []).find(x => +x.id === +fid); return c ? `${c.nombre} ${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)}` : "un feriado trabajado"; };
+  // ¿Lo cubre un feriado trabajado antes de ese día que todavía tenga lugar?
+  // 1 franco = 1 turno (4,5 hs); de corrido, el día entero gasta 2
+  const frPorTurnoP = (emp) => 2 / (emp.franjas || 1);
+  const ferCubreP = (emp, fechaISO) => (compP[emp.id] || []).some(c => c.fecha < fechaISO && +c.queda + 1e-9 >= frPorTurnoP(emp));
+  function francosMesP(emp, anio, mes) {
+    const pref = `${anio}-${String(mes + 1).padStart(2, "0")}-`;
+    const valor = frPorTurnoP(emp), cupo = r2(+emp.francos || 0);
+    const claves = [...(francosMarcados[emp.id] || [])].filter(k => k.startsWith(pref)).sort();
+    let usado = 0, porFer = 0;
+    const exceso = {};
+    for (const kk of claves) {
+      if (ferIdP(emp.id, kk)) { porFer = r2(porFer + valor); exceso[kk] = 0; continue; }
+      const cubierto = Math.min(valor, Math.max(0, cupo - usado));
+      usado = r2(usado + valor);
+      exceso[kk] = r2((valor - cubierto) / valor);
+    }
+    return { cupo, usado, porFer, exceso };
+  }
+  function excesoFrancoP(emp, fechaISO, franja) {
+    const d = new Date(fechaISO + "T00:00:00");
+    return francosMesP(emp, d.getFullYear(), d.getMonth()).exceso[`${fechaISO}|${franja}`] || 0;
+  }
+  // Mes al que corresponde el contador: el que se ve, o el del lunes de la semana
+  function mesContador() {
+    if (vista === "mes") return { anio, mes };
+    const l = getLunes(ancla); return { anio: l.getFullYear(), mes: l.getMonth() };
+  }
+  const fmtDias = (n) => String(r2(n)).replace(".", ",");
+  function francosChipHTML(emp) {
+    const mc = mesContador();
+    const f = francosMesP(emp, mc.anio, mc.mes);
+    if (!(f.cupo > 0) && !f.porFer) return `<span data-frcupo="${emp.id}" hidden></span>`;
+    const pasa = f.usado > f.cupo;
+    return `<span class="fr-cupo${pasa ? " pasa" : ""}" data-frcupo="${emp.id}"
+      title="Francos de ${MESES[mc.mes]} (1 franco = 1 turno de 4,5 hs; día entero = 2): lleva ${fmtDias(f.usado)} de los ${fmtDias(f.cupo)} de su ficha${f.porFer ? ` + ${fmtDias(f.porFer)} por feriados trabajados (★, no gastan los de la ficha)` : ""}${pasa ? ". Los que se pasan cuentan como falta" : ""}">Francos ${fmtDias(f.usado)}/${fmtDias(f.cupo)}${f.porFer ? ` +${fmtDias(f.porFer)}★` : ""}</span>`;
+  }
+  // Horas pactadas de la franja según la ficha (0 = sin turno configurado)
+  function basePactada(emp, franja) {
+    return franja === 2 ? horasEntre(emp.t2d, emp.t2h) : horasEntre(emp.t1d, emp.t1h);
+  }
+  const r2 = (n) => Math.round((+n || 0) * 100) / 100;
+  // Desvío del día contra el turno pactado. null si no hay con qué comparar.
+  function desvioDe(emp, fechaISO, franja) {
+    const rg = rangoDe(emp, fechaISO, franja);
+    const base = basePactada(emp, franja);
+    if (!rg || base <= 0) return null;
+    return r2(horasEntre(rg.desde, rg.hasta) - base);
+  }
+  // Texto corto y siempre igual para unas horas firmadas
+  const txtHs = (n) => `${n > 0 ? "+" : ""}${r2(n)} hs`;
+
+  const fmtD = (d) => `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}`;
+
+  function render() {
+    // La leyenda de "Franco" solo si alguien de la planilla tiene cupo
+    const ley = document.getElementById("leyFranco");
+    if (ley) ley.hidden = !empleados.some(e => +e.francos > 0 || compP[e.id]);
+    const leyF = document.getElementById("leyFer");
+    if (leyF) leyF.hidden = !diasPeriodo().some(d => ferP[iso(d)] && ferP[iso(d)].tipo === "feriado");
+    // etiqueta del período + botones de vista
+    if (vista === "mes") {
+      document.getElementById("mesLabel").textContent = `${MESES[mes]} ${anio}`;
+    } else {
+      const lunes = getLunes(ancla), dom = addDias(lunes, 6);
+      document.getElementById("mesLabel").textContent = `lun ${fmtD(lunes)} → dom ${fmtD(dom)}`;
+    }
+    document.getElementById("vMes").className = "vt-btn" + (vista === "mes" ? " act" : "");
+    document.getElementById("vSem").className = "vt-btn" + (vista === "sem" ? " act" : "");
+
+    const dias = diasPeriodo();
+    const grid = document.getElementById("grid");
+
+    if (!empleados.length) {
+      grid.innerHTML = `<div class="empty-state" style="border:0">No hay empleados habilitados para asistencia.</div>`;
+      return;
+    }
+
+    let h = `<table class="asist"><thead><tr><th class="nom" scope="col"></th>`;
+    for (const d of dias) {
+      const fer = ferP[iso(d)];
+      h += `<th class="${esHoy(d) ? "hoy" : ""}${fer ? (fer.tipo === "feriado" ? " fer" : " nolab") : ""}"${fer ? ` title="${esc(fer.nombre)}${fer.tipo === "feriado" ? " — feriado: el que no viene no tiene falta" : " — no laborable: día normal"}"` : ""}>${DSEM[d.getDay()]}<br>${d.getDate()}${fer && fer.tipo === "feriado" ? `<span class="fer-i">🎉</span>` : ""}</th>`;
+    }
+    h += `</tr></thead><tbody>`;
+
+    for (const emp of empleados) {
+      const nReset = horariosCargados(emp).length;
+      for (let fr = 1; fr <= emp.franjas; fr++) {
+        // Una fila por franja. El nombre va en la primera; el badge Mañana/Tarde
+        // sólo cuando hay dos, porque con una sola no distingue nada.
+        const etiqueta = emp.franjas === 1 ? emp.franja1 : (fr === 1 ? emp.franja1 : emp.franja2);
+        const titulo   = emp.franjas === 1 ? "" : (fr === 1 ? "Mañana" : "Tarde");
+        const conHorario = etiqueta && etiqueta !== "Turno";
+        h += `<tr class="${fr === 1 ? "emp-ini" : "f2"}">
+          <td class="nom${fr === 2 ? " nom2" : ""}">
+            ${fr === 1 ? `<div class="n">${esc(emp.nombre)}${nReset ? `<button type="button" class="nom-reset" data-reset="${emp.id}"
+              title="Quitar las ${nReset} carga${nReset > 1 ? "s" : ""} de horas del período visible (horarios propios y horas a mano) y volver a sus turnos pactados">↺</button>` : ""}</div>${francosChipHTML(emp)}` : ""}
+            <div class="fr">${titulo ? `<span class="fr-t">${titulo}</span>` : ""}${
+              conHorario ? `<span class="fr-h">${esc(etiqueta)}</span>`
+                         : `<span class="fr-h sinh" title="Cargale el horario en su ficha para poder medir horas de más o de menos">Sin horario</span>`}</div>
+          </td>`;
+        for (const d of dias) {
+          const fi = iso(d);
+          const c = celdaDatos(emp, fi, fr, esHoy(d));
+          h += `<td class="${c.cls}" data-emp="${emp.id}" data-fecha="${fi}" data-fr="${fr}" title="${esc(c.tip)}">${c.html}</td>`;
+        }
+        h += `</tr>`;
+      }
+    }
+    h += `</tbody></table>`;
+
+    // El ancho de la tabla depende de cuántos días haya: en semana no se estira,
+    // en mes se expande y recién ahí scrollea.
+    grid.style.setProperty("--cols", dias.length);
+    const sx = grid.scrollLeft, sy = grid.scrollTop;   // no perder el scroll al redibujar
+    grid.innerHTML = h;
+    grid.scrollLeft = sx; grid.scrollTop = sy;
+
+    grid.querySelectorAll("td.celda").forEach(wireCelda);
+    grid.querySelectorAll("[data-reset]").forEach(b => {
+      b.onclick = () => restablecerHorarios(+b.dataset.reset);
+    });
+  }
+
+  /* Todo lo cargado a mano por un empleado en los días visibles: horarios
+     propios (desde/hasta), horas a mano, turnos extra y domingos. Es lo que
+     el botón ↺ deshace. */
+  function horariosCargados(emp) {
+    const out = [];
+    for (const d of diasPeriodo()) {
+      const fi = iso(d);
+      for (const fr of [1, 2]) {
+        if (rangoDe(emp, fi, fr) || ajusteDe(emp, fi, fr))
+          out.push({ fecha: fi, fr, dom: d.getDay() === 0, extra: fr > emp.franjas });
+      }
+    }
+    return out;
+  }
+
+  /* Botón ↺: quita TODOS los horarios cargados del período visible y vuelve
+     a los turnos pactados. Lo marcado presente/ausente no se toca; los
+     domingos y turnos extra se quitan enteros (no había obligación). */
+  async function restablecerHorarios(empId) {
+    const emp = empleados.find(e => e.id === empId);
+    if (!emp) return;
+    const lista = horariosCargados(emp);
+    if (!lista.length) { toast("No hay horas cargadas para quitar en este período."); return; }
+    if (!confirm(`Se van a quitar ${lista.length} carga${lista.length > 1 ? "s" : ""} de horas de ${emp.nombre} en el período visible (horarios propios y horas a mano).\n\nCada día vuelve a su turno pactado. Lo marcado como vino / se ausentó no cambia.\n\n¿Confirmás?`)) return;
+    let ok = 0;
+    for (const hcita of lista) {
+      // Franja pactada: vuelve a "turno normal" (sigue presente). Domingo o
+      // turno extra: se quita entero, ese día no había obligación.
+      const normal = !hcita.dom && !hcita.extra;
+      if (await guardar(empId, hcita.fecha, hcita.fr, normal ? 1 : 0, "", "", 0)) ok++;
+    }
+    toast(`Listo: ${ok} día${ok > 1 ? "s" : ""} restablecido${ok > 1 ? "s" : ""} al turno pactado.`);
+    render();
+  }
+
+  /* Contenido y clases de UN casillero. Lo usan tanto el dibujado completo
+     como el repintado puntual, así los dos no pueden divergir nunca. */
+  /* Turno EXTRA: un día trabajado fuera del pactado (se guarda en la franja 2
+     de un empleado que no la tiene configurada). Suma entero como hs de más. */
+  function turnoExtraDe(emp, fechaISO) {
+    if (emp.franjas !== 1) return null;
+    const rg = rangoDe(emp, fechaISO, 2);
+    return rg ? { ...rg, horas: r2(horasEntre(rg.desde, rg.hasta)) } : null;
+  }
+
+  function celdaDatos(emp, fi, fr, hoy) {
+    /* DOMINGO: día sin obligación. No hay semáforo verde/rojo ni falta
+       posible; solo el reloj para cargar horas, que cuentan todas de más. */
+    if (new Date(fi + "T00:00:00").getDay() === 0) {
+      const rg = rangoDe(emp, fi, fr);
+      const aj = ajusteDe(emp, fi, fr);
+      const hs = rg ? r2(horasEntre(rg.desde, rg.hasta)) : 0;
+      const neto = r2(hs + aj);
+      const lin = [];
+      if (rg) lin.push(`Domingo trabajado ${rg.desde}–${rg.hasta} · ${hs} hs`);
+      if (aj) lin.push(`${txtHs(aj)} a mano`);
+      const tip = lin.length ? lin.join("  ·  ") + " (todas de más)"
+                             : "Domingo — sin turno pactado. Tocá el reloj para cargar horas";
+      const carga = !!rg || !!aj;
+      return { cls: `celda dom${hoy ? " hoy" : ""}${carga && neto !== 0 ? (neto > 0 ? " mas" : " menos") : ""}`, tip,
+        html: `<span class="dom-off" aria-hidden="true">—</span>
+               <button type="button" class="hbtn${carga ? " on" : ""}" data-hor
+                 title="${tip}">${carga ? (neto > 0 ? "+" : "") + neto : "🕐"}</button>` };
+    }
+    // Vacaciones: no se marca nada ese día
+    if ((vacP[emp.id] || []).some(([a, b]) => a <= fi && b >= fi)) {
+      const r = reempP.find(x => x.aus === emp.id && x.fecha === fi);
+      const tipV = "De vacaciones" + (r ? ` · lo cubre ${r.repNombre}` : "") + " (se cambia en Registros)";
+      return { cls: `celda vacd${hoy ? " hoy" : ""}`, tip: tipV,
+        html: `${r ? `<span class="rp">cubre ${esc(r.repNombre.split(" ")[0])}</span>` : ""}<span class="vac-ico" aria-label="${esc(emp.nombre)}, ${fi}, de vacaciones">🏖</span>
+               <button type="button" class="hbtn" data-hor disabled>vac.</button>` };
+    }
+    const est = estadoDe(emp, fi, fr);
+    const rg  = rangoDe(emp, fi, fr);
+    const dv  = desvioDe(emp, fi, fr);
+    const aj  = ajusteDe(emp, fi, fr);
+    const hs  = rg ? r2(horasEntre(rg.desde, rg.hasta)) : 0;
+    // El turno extra vive en la celda de la única franja del empleado
+    const ex = fr === 1 ? turnoExtraDe(emp, fi) : null;
+    const neto = r2((dv || 0) + aj + (ex ? ex.horas : 0));
+    const conCarga = !!rg || !!ex || !!aj;
+    const marca = !conCarga ? "" : (neto > 0 ? " mas" : neto < 0 ? " menos" : (dv === null && !ex && !aj ? " propio" : " igual"));
+    // Con algo cargado el chip SIEMPRE dice algo: nunca el mismo 🕐 que
+    // cuando no hay nada, que era indistinguible.
+    const chip = !conCarga ? "🕐"
+      : neto !== 0 ? (neto > 0 ? "+" : "") + neto
+      : (dv === null && !ex && !aj ? `${hs}h` : "✓");
+    const lineas = [];
+    if (rg) lineas.push(`${rg.desde}–${rg.hasta} · ${hs} hs${dv ? ` (${dv > 0 ? "+" : ""}${dv} vs. lo pactado)` : ""}`);
+    if (aj) lineas.push(`${txtHs(aj)} a mano`);
+    if (ex) lineas.push(`Turno extra ${ex.desde}–${ex.hasta} · ${ex.horas} hs (todas de más)`);
+    const esFranco = !est && francoDe(emp, fi, fr);
+    const exF = esFranco ? excesoFrancoP(emp, fi, fr) : 0;
+    const ferDia = ferP[fi] && ferP[fi].tipo === "feriado";
+    const tip = lineas.length ? lineas.join("  ·  ")
+      : est ? (ferDia ? `Vino (feriado: ${ferP[fi].nombre}). Lo que se le paga se marca en Feriados` : "Vino")
+      : esFranco ? (ferIdP(emp.id, `${fi}|${fr}`) ? `Franco por feriado trabajado (${ferNombreP(emp.id, ferIdP(emp.id, `${fi}|${fr}`))})`
+        : exF > 0 ? "Franco — se pasa del cupo del mes: cuenta como falta" : "Franco")
+      : ferDia ? `Feriado (${ferP[fi].nombre}): no vino, no es falta`
+      : "Se ausentó";
+    const claseDot = est ? "v" : (esFranco ? (exF > 0 ? "f fx" : ferIdP(emp.id, `${fi}|${fr}`) ? "f ffer" : "f") : ferDia ? "fer" : "r");
+    // Reemplazos: a quién cubre ese día, o quién lo cubre en su franco
+    const cubreA = reempP.filter(x => x.rep === emp.id && x.fecha === fi && (x.franja === 0 || x.franja === fr || emp.franjas === 1));
+    const loCubre = esFranco ? reempP.find(x => x.aus === emp.id && x.fecha === fi && (x.franja === 0 || x.franja === fr)) : null;
+    const rpTxt = cubreA.length && fr === 1 ? `↪ ${cubreA.map(x => x.ausNombre.split(" ")[0]).join(", ")}` : loCubre ? `cubre ${loCubre.repNombre.split(" ")[0]}` : "";
+    const tipRp = cubreA.length ? ` · cubre a ${cubreA.map(x => x.ausNombre).join(", ")}` : loCubre ? ` · lo cubre ${loCubre.repNombre}` : "";
+    return { cls: `celda${hoy ? " hoy" : ""}${marca}`, tip: tip + tipRp,
+      html: `${rpTxt ? `<span class="rp">${esc(rpTxt)}</span>` : ""}<button type="button" class="dot ${claseDot}${ex ? " conex" : ""}" data-tog role="switch" aria-checked="${est}"
+               aria-label="${esc(emp.nombre)}, ${fi}${fr === 2 ? ", turno tarde" : ""}, ${est ? "vino" : (esFranco ? "franco" : "se ausentó")}"></button>
+             <button type="button" class="hbtn${conCarga ? " on" : ""}" data-hor ${est || ex ? "" : "disabled"}
+               title="${est || ex ? "Cargar horas a mano (+3 / −2) o el horario que hizo" : "Está marcado como ausente"}">${chip}</button>` };
+  }
+
+  function wireCelda(td) {
+    if (!PUEDE_MARCAR) {          // permiso de solo ver: se mira, no se marca
+      td.querySelectorAll("button").forEach(b => { b.onclick = () => toast("Tenés la planilla solo para ver.", true); });
+      return;
+    }
+    const tog = td.querySelector("[data-tog]");
+    if (tog) tog.onclick = () => marcar(td);     // el domingo no tiene semáforo
+    const hb = td.querySelector("[data-hor]");
+    if (hb && !hb.disabled) hb.onclick = () => abrirHorario(td);
+  }
+
+  /* El botón ↺ aparece/desaparece según cuántas horas cargadas haya. Como los
+     casilleros se repintan de a uno (no se redibuja la grilla), hay que
+     refrescarlo aparte, si no recién se veía al recargar la página. */
+  function refrescarReset(empId) {
+    const emp = empleados.find(e => e.id === empId);
+    if (!emp) return;
+    // El primer casillero del empleado está en su fila de franja 1, que es
+    // la única que lleva el nombre.
+    const celda = document.getElementById("grid").querySelector(`td.celda[data-emp="${empId}"]`);
+    const cont = celda && celda.parentElement.querySelector("td.nom .n");
+    if (!cont) return;
+    const n = horariosCargados(emp).length;
+    const viejo = cont.querySelector("[data-reset]");
+    if (!n) { if (viejo) viejo.remove(); return; }
+    const tit = `Quitar las ${n} carga${n > 1 ? "s" : ""} de horas del período visible (horarios propios y horas a mano) y volver a sus turnos pactados`;
+    if (viejo) { viejo.title = tit; return; }
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "nom-reset"; b.dataset.reset = String(empId);
+    b.title = tit; b.textContent = "↺";
+    b.onclick = () => restablecerHorarios(empId);
+    cont.appendChild(b);
+  }
+
+  /* Repinta un solo casillero. Evita redibujar la grilla entera en cada toque,
+     que en vista mes son 400+ botones y además tiraba el scroll al día 1. */
+  function repintarCelda(empId, fecha, franja) {
+    const grid = document.getElementById("grid");
+    const td = grid.querySelector(`td.celda[data-emp="${empId}"][data-fecha="${fecha}"][data-fr="${franja}"]`);
+    if (!td) return false;                      // el día no está en el período visible
+    const emp = empleados.find(e => e.id === empId);
+    if (!emp) return false;
+    const c = celdaDatos(emp, fecha, franja, td.classList.contains("hoy"));
+    td.className = c.cls; td.title = c.tip; td.innerHTML = c.html;
+    wireCelda(td);
+    return true;
+  }
+
+  /* Guarda un registro. desde/hasta vacíos y ajuste 0 = hizo su turno normal.
+     El guardado REEMPLAZA el día entero, así que el ajuste va siempre explícito:
+     el que no lo quiera tocar tiene que volver a mandar el que ya estaba.
+     El servidor aplica las mismas reglas (horas => presente, ausente => sin horas). */
+  async function guardar(empId, fecha, franja, estado, desde, hasta, ajuste, franco) {
+    const key = `${empId}|${fecha}|${franja}`;
+    const kf = `${fecha}|${franja}`;
+    const previo = registros[key];
+    const set = francosMarcados[empId] || (francosMarcados[empId] = new Set());
+    const eraFranco = set.has(kf);
+    const aj = r2(ajuste || 0);
+    const conHoras = !!(estado && desde && hasta);
+    registros[key] = franco ? [0, "", "", 0, 1]
+      : (conHoras || (estado && aj))
+        ? [1, conHoras ? desde : "", conHoras ? hasta : "", aj]
+        : (estado ? 1 : 0);
+    if (franco) set.add(kf); else set.delete(kf);
+    pintarEmpleado(empId, fecha, franja, eraFranco || !!franco);
+    try {
+      const r = await fetch("api_asistencia.php?accion=marcar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ empId, fecha, franja, estado, desde: desde || "", hasta: hasta || "", ajuste: aj, franco: franco ? 1 : 0 }),
+      });
+      const j = await r.json();
+      if (j.error) throw new Error(j.detalle || ERRORES_PL[j.error] || j.error);
+      // Franco por feriado: queda marcado y se descuenta (o se devuelve) lo que le queda de ese feriado
+      const fer = francosFer[empId] || (francosFer[empId] = {});
+      const mover = (fid, signo) => { const emp = empleados.find(x => x.id === empId), c = (compP[empId] || []).find(x => +x.id === +fid);
+        if (c && emp) { const v = frPorTurnoP(emp); c.usado = r2(+c.usado + signo * v); c.queda = r2(Math.max(0, +c.queda - signo * v)); } };
+      if (!franco) { if (fer[kf]) mover(fer[kf], -1); delete fer[kf]; }
+      else if (+j.ferId > 0) { fer[kf] = +j.ferId; mover(j.ferId, 1); registros[key] = [0, "", "", 0, 1, +j.ferId]; pintarEmpleado(empId, fecha, franja, true); }
+      refrescarReset(empId);
+      return j;
+    } catch (e) {
+      if (previo === undefined) delete registros[key]; else registros[key] = previo;
+      if (eraFranco) set.add(kf); else set.delete(kf);
+      pintarEmpleado(empId, fecha, franja, eraFranco || !!franco);
+      refrescarReset(empId);
+      toast("No se pudo guardar: " + e.message, true);
+      return false;
+    }
+  }
+  /* Después de un cambio: si tocó un franco, cambia el consumo del cupo de
+     TODO el mes (un franco nuevo a principio de mes puede empujar a otro de
+     fin de mes fuera del cupo), así que se repintan todos los casilleros de esa
+     persona y su contador. Si no, alcanza con el casillero tocado. */
+  function pintarEmpleado(empId, fecha, franja, tocoFranco) {
+    if (!tocoFranco) { if (!repintarCelda(empId, fecha, franja)) render(); return; }
+    document.getElementById("grid").querySelectorAll(`td.celda[data-emp="${empId}"]`)
+      .forEach(td => repintarCelda(empId, td.dataset.fecha, +td.dataset.fr));
+    const emp = empleados.find(e => e.id === empId);
+    const chip = document.querySelector(`[data-frcupo="${empId}"]`);
+    if (emp && chip) chip.outerHTML = francosChipHTML(emp);
+  }
+
+  /* Tocar el punto. Quien tiene francos en su ficha pasa por tres estados:
+     vino → se ausentó → franco → vino. Quien no tiene, por dos, como siempre. */
+  async function marcar(td) {
+    const empId = +td.dataset.emp, fecha = td.dataset.fecha, franja = +td.dataset.fr;
+    const emp = empleados.find(e => e.id === empId);
+    const actual = francoDe(emp, fecha, franja) ? "franco" : (estadoDe(emp, fecha, franja) ? "vino" : "ausente");
+    const dF = new Date(fecha + "T00:00:00");
+    const fm = francosMesP(emp, dF.getFullYear(), dF.getMonth());
+    // Entra en los de su ficha, o lo cubre un feriado trabajado antes de ese día
+    const entraFranco = (fm.cupo > 0 && fm.usado + frPorTurnoP(emp) <= fm.cupo + 1e-9) || ferCubreP(emp, fecha);
+    const sig = actual === "vino" ? "ausente" : (actual === "ausente" && entraFranco ? "franco" : "vino");
+    // Cambiar el semáforo borra el horario propio y las horas a mano,
+    // igual que hace el servidor.
+    const res = await guardar(empId, fecha, franja, sig === "vino" ? 1 : 0, "", "", 0, sig === "franco");
+    if (res) {
+      if (sig === "franco" && +res.ferId > 0) {
+        toast(`Marcado: franco. Ya usó los de su ficha: sale de ${ferNombreP(empId, res.ferId)} (★).`);
+      } else if (sig === "franco") {
+        const d = new Date(fecha + "T00:00:00");
+        const f = francosMesP(emp, d.getFullYear(), d.getMonth());
+        toast(f.usado > f.cupo
+          ? `Franco marcado, pero se pasa del cupo (${fmtDias(f.usado)} de ${fmtDias(f.cupo)}): lo que sobra cuenta como falta.`
+          : `Marcado: franco (${fmtDias(f.usado)} de ${fmtDias(f.cupo)} este mes).`, f.usado > f.cupo);
+      } else toast(sig === "vino" ? (actual === "ausente" && fm.cupo > 0 && !entraFranco
+          ? `Marcado: vino. No le quedan francos en ${MESES[dF.getMonth()]} (${fmtDias(fm.usado)} de ${fmtDias(fm.cupo)}).` : "Marcado: vino.")
+        : "Marcado: se ausentó.");
+    }
+  }
+
+  /* ============================================================
+     BLOQUE "HORAS A MANO" — el atajo rápido.
+     En vez de cargar el horario completo (desde–hasta), se escribe
+     directo cuántas horas de más o de menos hizo ese día: +3, −2, 1.5.
+     Es un número firmado y se suma tal cual a lo que corresponda.
+     ============================================================ */
+  const AJ_CHIPS = [-3, -2, -1, 1, 2, 3, 4];
+  function ajusteHTML(valor, id) {
+    return `<div class="aj-box">
+      <div class="aj-head"><span class="aj-tit">⚡ Horas a mano</span>
+        <span class="aj-sub">Lo rápido: sumá o restá horas sin cargar el horario</span></div>
+      <div class="aj-row">
+        <div class="aj-chips">${AJ_CHIPS.map(n =>
+          `<button type="button" class="aj-chip" data-aj="${n}">${n > 0 ? "+" : "−"}${Math.abs(n)}</button>`).join("")}</div>
+        <input type="text" class="aj-input" id="${id}"
+               inputmode="decimal" placeholder="0" value="${valor ? valor : ""}"
+               aria-label="Horas de más o de menos a mano">
+        <button type="button" class="aj-cero" data-ajcero>Sin ajuste</button>
+      </div>
+      <div class="aj-res" data-ajres></div>
+    </div>`;
+  }
+  /* Conecta el bloque. Devuelve leer(): el número puesto, o NaN si es basura.
+     Un valor inválido NUNCA se guarda: se avisa antes. */
+  function wireAjuste(cont, id, alCambiar) {
+    const inp = cont.querySelector("#" + id);
+    const res = cont.querySelector("[data-ajres]");
+    const chips = Array.prototype.slice.call(cont.querySelectorAll(".aj-chip"));
+    const leer = () => {
+      // Un input type=number devuelve "" cuando lo tipeado no es un número
+      // ("3-", "1.2.3"). Sin esto se guardaría 0 en silencio mientras la
+      // persona ve otra cosa escrita en el campo.
+      if (inp.validity && inp.validity.badInput) return NaN;
+      const t = String(inp.value).replace(",", ".").trim();
+      if (t === "") return 0;
+      const n = Number(t);
+      return Number.isFinite(n) ? r2(n) : NaN;
+    };
+    const pintar = () => {
+      const v = leer();
+      if (Number.isNaN(v))          { res.className = "aj-res err";   res.textContent = "Poné un número: 3, -2, 1.5…"; }
+      else if (v > 24 || v < -24)   { res.className = "aj-res err";   res.textContent = "Tiene que estar entre −24 y +24 hs"; }
+      else if (v > 0)               { res.className = "aj-res mas";   res.textContent = `Suma ${v} hs de más ese día`; }
+      else if (v < 0)               { res.className = "aj-res menos"; res.textContent = `Descuenta ${-v} hs ese día`; }
+      else                          { res.className = "aj-res cero";  res.textContent = "Sin horas a mano"; }
+      chips.forEach(c => c.classList.toggle("on", !Number.isNaN(v) && v !== 0 && +c.dataset.aj === v));
+      if (alCambiar) alCambiar();
+    };
+    // El chip PONE el valor (no lo acumula): lo que se ve es lo que se guarda.
+    chips.forEach(c => { c.onclick = () => { inp.value = c.dataset.aj; pintar(); }; });
+    cont.querySelector("[data-ajcero]").onclick = () => { inp.value = ""; pintar(); };
+    inp.oninput = pintar; inp.onchange = pintar;
+    pintar();
+    return { leer, inp };
+  }
+  // Renglón "Total del día": la suma de todo lo que se cargó, a la vista.
+  const totalHTML = () => `<div class="aj-total"><span>Total del día</span><span class="v" data-tot>—</span></div>`;
+  function pintarTotal(cont, neto, hayCarga) {
+    const el = cont.querySelector("[data-tot]");
+    if (!el) return;
+    if (!hayCarga) { el.className = "v cero"; el.textContent = "turno normal"; return; }
+    el.className = "v " + (neto > 0 ? "mas" : neto < 0 ? "menos" : "cero");
+    el.textContent = neto > 0 ? `+${neto} hs de más`
+                   : neto < 0 ? `${-neto} hs de menos`
+                   : "igual a lo pactado";
+  }
+
+  /* ---- Editor del horario realmente cumplido ---- */
+  function abrirHorario(td) {
+    const empId = +td.dataset.emp, fecha = td.dataset.fecha, franja = +td.dataset.fr;
+    const emp = empleados.find(e => e.id === empId);
+    if (!emp) return;
+    const rg = rangoDe(emp, fecha, franja);
+    const base = basePactada(emp, franja);
+    const pact = franja === 2 ? emp.franja2 : emp.franja1;
+    // Horario pactado de la franja: es el valor por defecto de los campos
+    const pd = franja === 2 ? emp.t2d : emp.t1d;
+    const ph = franja === 2 ? emp.t2h : emp.t1h;
+    const d = new Date(fecha + "T00:00:00");
+    const nombreFr = emp.franjas === 1 ? "Turno" : (franja === 1 ? "Turno mañana" : "Turno tarde");
+    // Se precarga el pactado: lo normal es tocar solo la hora que cambió
+    const vd = rg ? rg.desde : (pd || "");
+    const vh = rg ? rg.hasta : (ph || "");
+
+    /* DOMINGO: modal reducido — un solo rango, todas las horas de más */
+    if (d.getDay() === 0) {
+      const rgD = rangoDe(emp, fecha, franja);
+      const ajD = ajusteDe(emp, fecha, franja);
+      modalCard.innerHTML = `<h4>Domingo trabajado</h4>
+        <p class="hor-fecha">${esc(emp.nombre)} · Domingo ${fmtD(d)}</p>
+        ${ajusteHTML(ajD, "h_aj")}
+        <div class="hor-franja hor-extra">
+          <div class="hor-head"><span>O el horario completo</span>
+            <span class="hor-pact">Sin turno pactado: <b>todas</b> sus horas cuentan como de más</span></div>
+          <div class="grid3">
+            <div class="field"><label>Desde</label><input type="time" id="h_d" value="${rgD ? esc(rgD.desde) : ""}"></div>
+            <div class="field"><label>Hasta</label><input type="time" id="h_h" value="${rgD ? esc(rgD.hasta) : ""}"></div>
+            <div class="field"><label>&nbsp;</label><div class="hor-calc" id="h_calc"></div></div>
+          </div>
+        </div>
+        ${totalHTML()}
+        <p class="hor-ayuda">Dejá todo vacío si no trabajó ese domingo.</p>
+        <div class="modal-actions">
+          <button class="btn-primary" id="h_guardar">Guardar</button>
+          <button class="btn-sec" id="h_cancelar">Cancelar</button>
+        </div>`;
+      modalBack.classList.add("show");
+      const dD = modalCard.querySelector("#h_d"), dH = modalCard.querySelector("#h_h");
+      const boxD = modalCard.querySelector("#h_calc");
+      let ajBox;
+      const calcD = () => {
+        let hs = 0, valeRango = false;
+        if (!dD.value || !dH.value) { boxD.innerHTML = `<span class="hor-mut">—</span>`; }
+        else if (dD.value === dH.value) { boxD.innerHTML = `<span class="hor-err">No pueden ser iguales</span>`; }
+        else {
+          hs = r2(horasEntre(dD.value, dH.value)); valeRango = true;
+          boxD.innerHTML = `<b>${hs} hs</b> <span class="hor-dv mas">+${hs} hs de más</span>`;
+        }
+        const aj = ajBox ? ajBox.leer() : 0;
+        const ajOk = !Number.isNaN(aj);
+        pintarTotal(modalCard, r2(hs + (ajOk ? aj : 0)), valeRango || (ajOk && aj !== 0));
+      };
+      [dD, dH].forEach(el => { el.oninput = calcD; el.onchange = calcD; });
+      ajBox = wireAjuste(modalCard, "h_aj", calcD);
+      calcD();
+      setTimeout(() => ajBox.inp.focus(), 60);      // arranca listo para tipear
+      modalCard.querySelector("#h_cancelar").onclick = cerrarModal;
+      modalCard.querySelector("#h_guardar").onclick = async () => {
+        const de = dD.value, ha = dH.value;
+        const aj = ajBox.leer();
+        if (Number.isNaN(aj)) { toast("Horas a mano: poné un número (3, -2, 1.5) o dejalo vacío.", true); return; }
+        if (aj > 24 || aj < -24) { toast("Horas a mano: tiene que estar entre −24 y +24.", true); return; }
+        if (!de !== !ha) { toast("Cargá desde y hasta, o dejá los dos vacíos.", true); return; }
+        if (de && de === ha) { toast("Desde y hasta no pueden ser iguales.", true); return; }
+        if (await guardar(empId, fecha, franja, (de || aj) ? 1 : 0, de, ha, aj)) {
+          cerrarModal();
+          toast(de || aj ? "Domingo guardado: las horas cuentan como de más." : "Domingo sin horas.");
+        }
+      };
+      return;
+    }
+
+    // Turno EXTRA: solo para empleados de una franja, desde su celda
+    const conExtra = emp.franjas === 1 && franja === 1;
+    const ex = conExtra ? turnoExtraDe(emp, fecha) : null;
+
+    const ajActual = ajusteDe(emp, fecha, franja);
+
+    modalCard.innerHTML = `<h4>Horas del día</h4>
+      <p class="hor-fecha">${esc(emp.nombre)} · ${["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"][d.getDay()]} ${fmtD(d)}</p>
+      ${ajusteHTML(ajActual, "h_aj")}
+      <div class="hor-franja">
+        <div class="hor-head"><span>${nombreFr} — horario completo</span>
+          <span class="hor-pact">${base > 0 ? `Pactado: <b>${esc(pact)}</b> · ${r2(base)} hs` : "Sin turno configurado"}</span></div>
+        <div class="grid3">
+          <div class="field"><label>Desde</label><input type="time" id="h_d" value="${esc(vd)}"></div>
+          <div class="field"><label>Hasta</label><input type="time" id="h_h" value="${esc(vh)}"></div>
+          <div class="field"><label>&nbsp;</label><div class="hor-calc" id="h_calc"></div></div>
+        </div>
+      </div>
+      ${conExtra ? `
+      <div class="hor-franja hor-extra" id="h_extraSec" style="${ex ? "" : "display:none"}">
+        <div class="hor-head"><span>Turno extra</span>
+          <span class="hor-pact">Fuera del pactado: <b>todas</b> sus horas cuentan como de más</span></div>
+        <div class="grid3">
+          <div class="field"><label>Desde</label><input type="time" id="h_exd" value="${ex ? esc(ex.desde) : ""}"></div>
+          <div class="field"><label>Hasta</label><input type="time" id="h_exh" value="${ex ? esc(ex.hasta) : ""}"></div>
+          <div class="field"><label>&nbsp;</label><div class="hor-calc" id="h_excalc"></div></div>
+        </div>
+        <button type="button" class="link-danger" id="h_quitarExtra">Quitar el turno extra</button>
+      </div>
+      <button type="button" class="btn-sec" id="h_addExtra" style="${ex ? "display:none" : ""};margin-bottom:12px">+ Agregar otro turno este día (ej. vino también de 17 a 21)</button>` : ""}
+      ${totalHTML()}
+      <p class="hor-ayuda">Lo más rápido es poner las horas a mano arriba. El horario completo es para cuando querés dejar registrado a qué hora entró y salió${base > 0 ? ": ya está puesto su turno pactado, cambiá solo la hora que fue distinta" : ""}.</p>
+      <div class="modal-actions">
+        <button class="btn-primary" id="h_guardar">Guardar</button>
+        <button class="btn-sec" id="h_cancelar">Cancelar</button>
+      </div>`;
+    modalBack.classList.add("show");
+
+    const elD = modalCard.querySelector("#h_d"), elH = modalCard.querySelector("#h_h");
+    const box = modalCard.querySelector("#h_calc");
+    const exD = modalCard.querySelector("#h_exd"), exH = modalCard.querySelector("#h_exh");
+    let ajBox;
+
+    // Horas válidas de un par desde/hasta (0 si está incompleto o mal)
+    const hsDe = (a, b) => (a && b && a !== b) ? r2(horasEntre(a, b)) : 0;
+    /* El "Total del día" junta las tres fuentes: el desvío del horario propio,
+       las horas a mano y el turno extra. Es exactamente lo que va a terminar
+       sumando o restando en la liquidación. */
+    const recalcTotal = () => {
+      const hs = hsDe(elD.value, elH.value);
+      const dv = (hs && base > 0) ? r2(hs - base) : 0;
+      const aj = ajBox ? ajBox.leer() : 0;
+      const ajOk = !Number.isNaN(aj);
+      const hsEx = conExtra ? hsDe(exD.value, exH.value) : 0;
+      // El horario viene precargado con el pactado: eso NO es una carga,
+      // es el turno normal. Recién cuenta cuando se lo cambia.
+      const igualPactado = !!elD.value && elD.value === pd && elH.value === ph;
+      const hayCarga = (!!hs && !igualPactado) || !!hsEx || (ajOk && aj !== 0);
+      pintarTotal(modalCard, r2(dv + (ajOk ? aj : 0) + hsEx), hayCarga);
+    };
+
+    const recalc = () => {
+      if (!elD.value || !elH.value)      box.innerHTML = `<span class="hor-mut">—</span>`;
+      else if (elD.value === elH.value)  box.innerHTML = `<span class="hor-err">No pueden ser iguales</span>`;
+      else {
+        const hs = r2(horasEntre(elD.value, elH.value));
+        if (base <= 0) box.innerHTML = `<b>${hs} hs</b>`;
+        else {
+          const dv = r2(hs - base);
+          const cls = dv > 0 ? "mas" : dv < 0 ? "menos" : "igual";
+          const txt = dv > 0 ? `+${dv} hs de más` : dv < 0 ? `${dv} hs de menos` : "igual a lo pactado";
+          box.innerHTML = `<b>${hs} hs</b> <span class="hor-dv ${cls}">${txt}</span>`;
+        }
+      }
+      recalcTotal();
+    };
+    [elD, elH].forEach(el => { el.oninput = recalc; el.onchange = recalc; });
+
+    // Sección del turno extra: cálculo en vivo + mostrar/quitar
+    let exCalc = recalcTotal;
+    if (conExtra) {
+      const exBox = modalCard.querySelector("#h_excalc");
+      exCalc = () => {
+        if (!exD.value || !exH.value)     exBox.innerHTML = `<span class="hor-mut">—</span>`;
+        else if (exD.value === exH.value) exBox.innerHTML = `<span class="hor-err">No pueden ser iguales</span>`;
+        else {
+          const hs = r2(horasEntre(exD.value, exH.value));
+          exBox.innerHTML = `<b>${hs} hs</b> <span class="hor-dv mas">+${hs} hs de más</span>`;
+        }
+        recalcTotal();
+      };
+      [exD, exH].forEach(el => { el.oninput = exCalc; el.onchange = exCalc; });
+      modalCard.querySelector("#h_addExtra").onclick = () => {
+        modalCard.querySelector("#h_extraSec").style.display = "";
+        modalCard.querySelector("#h_addExtra").style.display = "none";
+        exD.focus();
+      };
+      modalCard.querySelector("#h_quitarExtra").onclick = () => {
+        exD.value = ""; exH.value = ""; exCalc();
+        modalCard.querySelector("#h_extraSec").style.display = "none";
+        modalCard.querySelector("#h_addExtra").style.display = "";
+      };
+    }
+
+    ajBox = wireAjuste(modalCard, "h_aj", recalcTotal);
+    recalc();
+    if (conExtra) exCalc();
+    setTimeout(() => ajBox.inp.focus(), 60);        // arranca listo para tipear
+
+    modalCard.querySelector("#h_cancelar").onclick = cerrarModal;
+    modalCard.querySelector("#h_guardar").onclick = async () => {
+      let de = elD.value, ha = elH.value;
+      // Validar TODO antes de guardar nada, para no dejar el día a medias
+      const aj = ajBox.leer();
+      if (Number.isNaN(aj)) { toast("Horas a mano: poné un número (3, -2, 1.5) o dejalo vacío.", true); return; }
+      if (aj > 24 || aj < -24) { toast("Horas a mano: tiene que estar entre −24 y +24.", true); return; }
+      if (!de !== !ha) { toast("Cargá desde y hasta, o dejá los dos vacíos.", true); return; }
+      if (de && de === ha) { toast("Desde y hasta no pueden ser iguales.", true); return; }
+      // Igual al pactado = turno normal: no se guarda un horario que no agrega nada
+      if (de && pd && ph && de === pd && ha === ph) { de = ""; ha = ""; }
+      let exNuevo = null;
+      if (conExtra) {
+        const xd = exD.value, xh = exH.value;
+        if (!xd !== !xh) { toast("Turno extra: cargá desde y hasta, o quitalo.", true); return; }
+        if (xd && xd === xh) { toast("Turno extra: desde y hasta no pueden ser iguales.", true); return; }
+        exNuevo = xd ? { xd, xh } : null;
+      }
+      if (!(await guardar(empId, fecha, franja, 1, de, ha, aj))) return;
+      if (conExtra) {
+        if (exNuevo) {
+          if (!(await guardar(empId, fecha, 2, 1, exNuevo.xd, exNuevo.xh, 0))) return;
+        } else if (ex) {
+          // Había turno extra y se quitó: registro ausente sin horario, invisible
+          if (!(await guardar(empId, fecha, 2, 0, "", "", 0))) return;
+        }
+      }
+      cerrarModal();
+      toast(aj ? `Guardado: ${txtHs(aj)} a mano.` : (de || exNuevo ? "Horario guardado." : "Turno normal."));
+    };
+  }
+
+  document.getElementById("mesPrev").onclick = () => {
+    if (vista === "mes") { mes--; if (mes < 0) { mes = 11; anio--; } }
+    else { ancla = addDias(getLunes(ancla), -7); }
+    cargar();
+  };
+  document.getElementById("mesNext").onclick = () => {
+    if (vista === "mes") { mes++; if (mes > 11) { mes = 0; anio++; } }
+    else { ancla = addDias(getLunes(ancla), 7); }
+    cargar();
+  };
+  // Volver al período de hoy sin tener que contar clicks hacia atrás
+  document.getElementById("mesHoy").onclick = () => {
+    if (vista === "mes") { anio = HOY.getFullYear(); mes = HOY.getMonth(); }
+    else { ancla = new Date(HOY); }
+    cargar();
+  };
+
+  /* Planilla / Registros. Registros es el módulo compartido con la app del
+     dueño (assets/js/registros.js): locales, francos, reemplazos, vacaciones.
+     Al volver a la planilla se recarga: los francos son el mismo dato. */
+  let seccion = "planilla";
+  function irSeccion(s) {
+    seccion = s;
+    document.getElementById("secPlanilla").classList.toggle("act", s === "planilla");
+    document.getElementById("secRegistros").classList.toggle("act", s === "registros");
+    document.getElementById("plWrap").hidden = s !== "planilla";
+    document.getElementById("rgWrap").hidden = s !== "registros";
+    if (s === "registros") {
+      if (window.Registros) window.Registros.montar(document.getElementById("rgMount"), { toast, soloVer: !PUEDE_REG_EDITAR });
+      else document.getElementById("rgMount").innerHTML = `<div class="empty-state">No se pudo cargar Registros. Recargá la página.</div>`;
+    } else cargar();
+  }
+  const secP = document.getElementById("secPlanilla"), secR = document.getElementById("secRegistros");
+  if (secP) secP.onclick = () => { if (seccion !== "planilla") irSeccion("planilla"); };
+  if (secR) secR.onclick = () => { if (seccion !== "registros") irSeccion("registros"); };
+
+  document.getElementById("vMes").onclick = () => {
+    if (vista === "mes") return;
+    vista = "mes";
+    // al pasar a mes, se muestra el mes de la semana visible
+    const l = getLunes(ancla); anio = l.getFullYear(); mes = l.getMonth();
+    cargar();
+  };
+  document.getElementById("vSem").onclick = () => {
+    if (vista === "sem") return;
+    vista = "sem";
+    // al pasar a semana: si el mes visible es el actual, va a la semana de hoy; si no, a la primera del mes
+    ancla = (anio === HOY.getFullYear() && mes === HOY.getMonth()) ? new Date(HOY) : new Date(anio, mes, 1);
+    cargar();
+  };
+
+  /* ---- Modal de pago rápido a empleados libres ---- */
+  const modalBack = document.getElementById("modalPago");
+  const modalCard = document.getElementById("modalPagoCard");
+  function cerrarModal() { modalBack.classList.remove("show"); }
+  modalBack.onclick = (e) => { if (e.target === modalBack) cerrarModal(); };
+
+  const btnPagoEl = document.getElementById("btnPago");
+  if (btnPagoEl) btnPagoEl.onclick = async () => {
+    const res = await fetch("api_asistencia.php?accion=libres");
+    if (res.status === 401) { location.reload(); return; }
+    const d = await res.json();
+    const libres = d.libres || [];
+
+    if (!libres.length) {
+      modalCard.innerHTML = `<h4>Registrar pago</h4>
+        <div class="empty-state" style="border:0;padding:20px 10px">No hay empleados habilitados para pagos sueltos.</div>
+        <div class="modal-actions"><button class="btn-sec" id="mp_cerrar" style="flex:1;justify-content:center">Cerrar</button></div>`;
+      modalBack.classList.add("show");
+      modalCard.querySelector("#mp_cerrar").onclick = cerrarModal;
+      return;
+    }
+
+    modalCard.innerHTML = `<h4>Registrar pago</h4>
+      <div class="field"><label>Empleado</label>
+        <select id="mp_emp">${libres.map(e => `<option value="${e.id}">${esc(e.nombre)}${e.cargo ? " · " + esc(e.cargo) : ""}</option>`).join("")}</select></div>
+      <div class="field"><label>Monto ($)</label><input id="mp_monto" type="text" inputmode="decimal" placeholder="Ej. 25.000"></div>
+      <div class="field"><label>Fecha</label><input id="mp_fecha" type="date" value="${iso(HOY)}"></div>
+      <div class="field"><label>Nota (opcional)</label><input id="mp_nota" placeholder="Ej. Pintó la vereda…" maxlength="255"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="mp_guardar">Guardar pago</button>
+        <button class="btn-sec" id="mp_cancelar">Cancelar</button>
+      </div>`;
+    modalBack.classList.add("show");
+    setTimeout(() => { const m = modalCard.querySelector("#mp_monto"); if (m) m.focus(); }, 50);
+
+    modalCard.querySelector("#mp_cancelar").onclick = cerrarModal;
+    modalCard.querySelector("#mp_guardar").onclick = async () => {
+      const empId = +modalCard.querySelector("#mp_emp").value;
+      const monto = leerMonto(modalCard.querySelector("#mp_monto").value);
+      const fecha = modalCard.querySelector("#mp_fecha").value;
+      const nota = modalCard.querySelector("#mp_nota").value.trim();
+      if (Number.isNaN(monto)) { toast("No entiendo el monto. Escribilo así: 25.000 o 25000.", true); return; }
+      if (!(monto > 0)) { toast("Poné un monto mayor a 0.", true); return; }
+      if (!fecha) { toast("Poné la fecha del pago.", true); return; }
+      try {
+        const datosP = { empId, monto, fecha, nota };
+        const r = await fetch("api_asistencia.php?accion=save_pago_libre", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...datosP, idem: claveIdem("pago", datosP) }),
+        });
+        const j = await r.json();
+        if (j.error) throw new Error(j.detalle || ERR_TURNO[j.error] || j.error);
+        idemRenovar();
+        cerrarModal();
+        toast(j.duplicado ? "Ya estaba guardado: no se cargó dos veces." : "Pago registrado.");
+      } catch (e) {
+        toast("No se pudo guardar: " + e.message, true);
+      }
+    };
+  };
+
+  /* ---- Modal de turno de refuerzo ---- */
+  function horasEntre(a, b) {
+    if (!a || !b) return 0;
+    const [h1, m1] = a.split(":").map(Number), [h2, m2] = b.split(":").map(Number);
+    let m = (h2 * 60 + m2) - (h1 * 60 + m1);
+    if (m < 0) m += 1440;
+    return Math.round(m / 60 * 100) / 100;
+  }
+
+  const btnTurnoEl = document.getElementById("btnTurno");
+  if (btnTurnoEl) btnTurnoEl.onclick = async () => {
+    const res = await fetch("api_asistencia.php?accion=refuerzos");
+    if (res.status === 401) { location.reload(); return; }
+    const d = await res.json();
+    const refz = d.refuerzos || [];
+
+    if (!refz.length) {
+      modalCard.innerHTML = `<h4>Registrar turno</h4>
+        <div class="empty-state" style="border:0;padding:20px 10px">No hay empleados de refuerzo habilitados.</div>
+        <div class="modal-actions"><button class="btn-sec" id="mt_cerrar" style="flex:1;justify-content:center">Cerrar</button></div>`;
+      modalBack.classList.add("show");
+      modalCard.querySelector("#mt_cerrar").onclick = cerrarModal;
+      return;
+    }
+
+    modalCard.innerHTML = `<h4>Registrar turno de refuerzo</h4>
+      <div class="field"><label>Empleado</label>
+        <select id="mt_emp">${refz.map(e => `<option value="${e.id}">${esc(e.nombre)}${e.cargo ? " · " + esc(e.cargo) : ""}</option>`).join("")}</select></div>
+      <div class="field"><label>Fecha</label><input id="mt_fecha" type="date" value="${iso(HOY)}"></div>
+      <div class="field"><label>Desde</label><input id="mt_desde" type="time"></div>
+      <div class="field"><label>Hasta</label><input id="mt_hasta" type="time"></div>
+      <div id="mt_hs" style="font-size:12px;color:var(--c-warn);font-weight:600;margin-bottom:10px"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="mt_guardar">Guardar turno</button>
+        <button class="btn-sec" id="mt_cancelar">Cancelar</button>
+      </div>`;
+    modalBack.classList.add("show");
+
+    const hsLive = () => {
+      const de = modalCard.querySelector("#mt_desde").value, ha = modalCard.querySelector("#mt_hasta").value;
+      modalCard.querySelector("#mt_hs").textContent = (de && ha) ? `${horasEntre(de, ha)} horas de trabajo` : "";
+    };
+    ["mt_desde", "mt_hasta"].forEach(id => {
+      const el = modalCard.querySelector("#" + id);
+      el.onchange = hsLive; el.oninput = hsLive;
+    });
+
+    modalCard.querySelector("#mt_cancelar").onclick = cerrarModal;
+    modalCard.querySelector("#mt_guardar").onclick = async () => {
+      const empId = +modalCard.querySelector("#mt_emp").value;
+      const fecha = modalCard.querySelector("#mt_fecha").value;
+      const desde = modalCard.querySelector("#mt_desde").value;
+      const hasta = modalCard.querySelector("#mt_hasta").value;
+      if (!fecha) { toast("Poné la fecha del turno.", true); return; }
+      if (!desde || !hasta) { toast("Cargá el horario completo (desde y hasta).", true); return; }
+      try {
+        const datosT = { empId, fecha, desde, hasta };
+        const mandar = async (extra) => (await fetch("api_asistencia.php?accion=save_turno_refuerzo", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...datosT, ...extra, idem: claveIdem("turno", { ...datosT, ...extra }) }),
+        })).json();
+        let j = await mandar({});
+        // Termina antes de empezar: ¿cruza la medianoche o es un error de tipeo?
+        if (j.error === "turno_cruza") {
+          if (!confirm(`El turno termina (${hasta}) antes de empezar (${desde}).\n\n¿Termina al día siguiente? Serían ${horasEntre(desde, hasta)} horas.\n\nSi fue un error, tocá Cancelar y corregilo.`)) return;
+          j = await mandar({ cruzaMedianoche: 1 });
+        }
+        if (j.error) throw new Error(j.detalle || ERR_TURNO[j.error] || j.error);
+        idemRenovar();
+        cerrarModal();
+        toast(j.duplicado ? "Ya estaba guardado: no se cargó dos veces." : "Turno registrado: " + horasEntre(desde, hasta) + " hs.");
+      } catch (e) {
+        toast("No se pudo guardar: " + e.message, true);
+      }
+    };
+  };
+
+  cargar();
+})();
+</script>
+
+</body>
+</html>

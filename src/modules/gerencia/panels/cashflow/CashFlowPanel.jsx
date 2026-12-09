@@ -36,7 +36,7 @@ import { Diferencia } from './Diferencia.jsx';
 import { Conciliacion } from './Conciliacion.jsx';
 import { diasDelTurno, textoCajaVencida } from '@shared/utils/plazoCaja.js';
 import { MisCuentas } from './MisCuentas.jsx';
-import { EmpleadoAdelanto } from '@shared/components/EmpleadoAdelanto.jsx';
+import { EmpleadoAdelanto, MesSueldo } from '@shared/components/EmpleadoAdelanto.jsx';
 import { useTildeControlar, useUmbralControlar } from './tildeControlar.js';
 import { ANULABLES, DENOMINACIONES, DENOMINACIONES_A_CONTAR, FILTROS_REPORTE_VACIOS, conSigno, aplicableAProveedor, DONDE, DONDE_A_CAMPOS, donde, esConceptoCambio, esDeposito, medioAlProveedor, MEDIO, NOTA_ESTA_TODO, ORIGENES_REPORTE, hayFiltrosReporte, qsFiltrosReporte, textoFiltrosReporte, ORIGEN, diasDesde, etiquetaPeriodo, fechaCorta, fechaHora, fechaHoraSinDia, fechaIso, hoy, primerDiaMes, queEs, textoAnular, tituloPeriodo } from './formato.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
@@ -716,6 +716,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   const [detalle, setDetalle] = useState('');
   /* Adelanto de sueldo (0221): a qué empleado, obligatorio. */
   const [personalId, setPersonalId] = useState('');
+  const [sueldoMes, setSueldoMes] = useState('');
   const [error, setError] = useState('');
   /* Un concepto que se aplica a un proveedor (0226; antes solo el depósito) o un cambio: el paso siguiente es el pago, con este importe. */
   const [aProveedor, setAProveedor] = useState(false);
@@ -756,11 +757,15 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
     if (!provGasto) setConceptoId((propuesto ?? nueva[0])?.id ?? '');
   };
   const esAdelanto = !cambioAProv && !!concepto?.esAdelanto;
-  const sc = useSegundaConfirmacion(`${conceptoId}|${importe}|${fecha}|${detalle}|${como}|${cambioPor}|${cambioCuenta}|${personalId}`);
+  /* Pago de sueldo (9/12/2026): a qué empleado y de qué mes, obligatorios. */
+  const esSueldo = !cambioAProv && !!concepto?.esSueldo;
+  const sc = useSegundaConfirmacion(`${conceptoId}|${importe}|${fecha}|${detalle}|${como}|${cambioPor}|${cambioCuenta}|${personalId}|${sueldoMes}`);
   const valido = () => {
     setError('');
     if (!cambioAProv && !concepto && !provGasto) { setError('Elegí el concepto o el proveedor de gastos.'); return false; }
     if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
+    if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
+    if (esSueldo && !sueldoMes) { setError('Elegí de qué mes es el sueldo.'); return false; }
     if (!cambioAProv && concepto?.pideDetalle && !detalle.trim()) { setError(`Escribí el detalle: «${concepto.nombre}» lo pide.`); return false; }
     if (!Number.isFinite(n) || n <= 0) { setError('Escribí el importe.'); return false; }
     if (!fecha || fecha > hoy()) { setError('La fecha tiene que ser hoy o anterior.'); return false; }
@@ -775,7 +780,8 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
       try {
         const r = await httpClient.post('/cashflow/movimientos', {
           tipo, conceptoId: concepto.id, importe: n, fecha, detalle: detalle.trim(), confirmado: true,
-          ...(esAdelanto ? { personalId: Number(personalId) } : {}),
+          ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}),
+          ...(esSueldo ? { sueldoMes } : {}),
           ...(esCambio ? { cambioPor: cambioPor.trim(), cambioCuenta: cambioCuenta.trim() } : {}),
         });
         avisar('ok', `${tipo === 'ingreso' ? 'Ingreso' : 'Egreso'} registrado. Efectivo en mano: ${money(r.saldo)}.`);
@@ -840,7 +846,8 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
         )}
         <Campo label="Importe *"><input type="number" min="0" step="0.01" inputMode="decimal" value={importe} onChange={(e) => setImporte(e.target.value)} autoFocus /></Campo>
       </div>
-      {esAdelanto && <Campo label="Empleado *"><EmpleadoAdelanto value={personalId} onChange={setPersonalId} /></Campo>}
+      {(esAdelanto || esSueldo) && <Campo label="Empleado *"><EmpleadoAdelanto value={personalId} onChange={setPersonalId} sueldo={esSueldo} /></Campo>}
+      {esSueldo && <Campo label="Sueldo de *"><MesSueldo value={sueldoMes} onChange={setSueldoMes} /></Campo>}
       {provGasto && (
         <Aviso tono="info">
           Le pagás a <strong>{provGasto.nombre}</strong>{provGasto.deudaGastos > 0 ? <> (le debés {money(provGasto.deudaGastos)} en gastos)</> : ' (no le debés ningún gasto cargado: queda todo a cuenta)'}: en el paso siguiente

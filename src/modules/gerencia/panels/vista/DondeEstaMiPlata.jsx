@@ -180,8 +180,24 @@ function Deudas({ debes, teDeben }) {
           />
         )}
         {debes.gastosSinVitrina > 0 && <Fila texto="Gastos impagos" importe={pesos(debes.gastosSinVitrina)} detalle={`${debes.gastosSinVitrinaN} gasto${debes.gastosSinVitrinaN === 1 ? '' : 's'} sin proveedor de mercadería (los que no están en Proveedores)`} />}
+        {debes.sueldos?.total > 0 && (
+          <Fila
+            texto="Les debés a los empleados" importe={pesos(debes.sueldos.total)}
+            detalle={[debes.sueldos.sueldos > 0 && `sueldos ${pesos(debes.sueldos.sueldos)} (lo que falta pagar en Sueldos › A pagar)`, debes.sueldos.aguinaldos > 0 && `aguinaldo ${pesos(debes.sueldos.aguinaldos)} (lo que falta pagar en Sueldos › Aguinaldo)`].filter(Boolean).join(' · ')}
+          />
+        )}
+        {debes.sueldos?.personas?.map((p, n) => (
+          <Fila key={`${n}-${p.nombre}`} texto={p.nombre} importe={pesos(p.total)} sangria
+            detalle={[p.sueldo > 0 && `sueldo ${pesos(p.sueldo)}`, p.aguinaldo > 0 && `aguinaldo ${pesos(p.aguinaldo)}`].filter(Boolean).join(' · ')} />
+        ))}
+        {debes.sueldos?.sinLiquidar?.length > 0 && (
+          <Fila
+            texto="Sueldos sin liquidar" importe="?" sangria tono="warn"
+            detalle={`Sin el recibo o el sueldo cargado en Sueldos, no se sabe cuánto se les debe: ${debes.sueldos.sinLiquidar.map((x) => `${x.nombre} (${new Date(`${x.mes}-02`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })})`).join(', ')}. No están en el total.`}
+          />
+        )}
         {debes.echeqsTerceros.total > 0 && <Fila texto="Echeqs a terceros por debitar" importe={pesos(debes.echeqsTerceros.total)} detalle={`${debes.echeqsTerceros.cantidad} echeq${debes.echeqsTerceros.cantidad === 1 ? '' : 's'} a alguien que no es proveedor`} />}
-        <Fila texto="Total que debés" importe={pesos(debes.proveedores + debes.gastosSinVitrina + debes.echeqsTerceros.total)} fuerte />
+        <Fila texto="Total que debés" importe={pesos(debes.proveedores + debes.gastosSinVitrina + debes.echeqsTerceros.total + (debes.sueldos?.total ?? 0))} fuerte />
         <Fila texto="Te deben los clientes" importe={pesos(teDeben.clientes)} detalle="ventas en cuenta corriente sin cobrar" fuerte />
       </TablaPlata>
     </Bloque>
@@ -450,6 +466,7 @@ function CierreDelMes({ mes, setMes, hoy, onCargarSaldo, version }) {
             <QueEs titulo="¿Cómo se arma y qué tan exacto es?">
               <p style={{ margin: '0 0 6px' }}>El efectivo, lo que te deben y lo que debés se arman con los movimientos cargados hasta el cierre de ese día: si después cargás una factura o un pago con fecha de ese mes, el cierre cambia (es lo correcto: el número se corrige).</p>
               <p style={{ margin: '0 0 6px' }}>El saldo de un banco el ERP no lo sabe: sale del último saldo que cargaste antes de ese día, más lo que el ERP sabe que entró y salió. Para que el cierre sea exacto, cargá el saldo que dice el resumen al final del último día del mes.</p>
+              <p style={{ margin: '0 0 6px' }}>Lo que se les debe a los empleados no está en «Debés»: Sueldos no guarda cómo estaba cada mes, así que no se sabe cuánto se debía ese día. Lo de hoy está en «Lo que debés y lo que te deben».</p>
               <p style={{ margin: 0 }}>La mercadería en stock no está: es plata, pero hay que venderla.</p>
             </QueEs>
           </>

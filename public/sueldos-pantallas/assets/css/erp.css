@@ -1,0 +1,387 @@
+/* ============================================================================================
+   PIEL DEL ERP PARA SUELDOS
+   Las pantallas de Sueldos (app.js, registros.js, styles.css, index.html y asistencia.html) se copian TAL CUAL de la
+   app de sueldos (scripts/sincronizar-sueldos.mjs) y no se editan: así un arreglo de la app llega volviendo a copiar.
+   Esta hoja es del ERP (el script no la toca) y se carga DESPUÉS de la de la app, así que manda sobre ella: la letra,
+   los colores, los botones, las tarjetas, las tablas y las ventanas quedan como en el resto del panel, y el menú de la
+   app pasa a ser el submenú de la sección (columna en tarjeta blanca, o fila debajo del título).
+   Es SOLO apariencia: no cambia nada de lo que hace cada pantalla. Si la app renombra una clase, lo que se pierde es
+   el aspecto de esa pieza, nunca una cuenta. (Hecha sobre la de COFFIT, con los colores de Sabor y Aroma.)
+   ============================================================================================ */
+
+/* ---------- Colores del ERP (los mismos nombres de la app, con los valores del panel) ---------- */
+:root {
+  --c-pri: #166534;           /* el verde del panel */
+  --c-pri-hover: #14532d;
+  --c-success: #15803d;
+  --c-warn-bg: #fff1e6;
+  --c-sb-bg: #0c3b22;         /* lo que en la app era el fondo del menú (gráficos, recibo, barra de la planilla) */
+  --c-text: #16211a;
+  --c-text-2: #56655c;
+  --c-muted: #85948b;
+  --c-border: #dde6de;
+  --c-border-2: #c9d6cc;
+  --c-bg: #f3f6f3;            /* el fondo del panel */
+  --c-bg-2: #f7faf7;
+  --rad: 12px;
+  --rad-lg: 16px;
+
+  --erp-naranja: #166534;     /* (nombres de la piel de COFFIT) acción principal: verde */
+  --erp-naranja-600: #14532d;
+  --erp-naranja-suave: #e7f2ea;
+  --erp-marron: #166534;      /* lo elegido (solapas, submenú) */
+  --erp-marron-osc: #16211a;  /* títulos */
+  --erp-taupe: #56655c;
+  --erp-arena: #c9d6cc;
+  --erp-linea: #dde6de;
+  --erp-sombra: 0 2px 10px rgba(12, 59, 34, 0.05);
+  --erp-pad-y: 20px;
+  --erp-pad-x: 22px;
+}
+@media (max-width: 760px) {
+  :root { --erp-pad-y: 14px; --erp-pad-x: 12px; }
+}
+
+body {
+  font-family: 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  color: var(--c-text);
+  background: var(--c-bg);
+}
+h1, h2, h3, h4 { color: var(--erp-marron-osc); }
+
+/* ---------- Lo que en el ERP no va: la sesión y la salida son las del panel ---------- */
+.sb-brand, .sb-user, .sb-logout, .sb-ext .ext-ico, .menu-btn, .overlay, .topbar-year,
+.asist-top img, .asist-yo, .asist-top a[href="logout.php"] { display: none !important; }
+/* Usuarios: son los del ERP; acá solo se da el acceso a Sueldos (ni nombre, ni PIN, ni crear, ni borrar) */
+#usrNuevo, [data-usrdel], .usr-form .grid3, #usrExportarWrap { display: none !important; }
+/* Adelantos de la caja: en el ERP no hay clave (es la misma base) */
+#erp_cambiar { display: none !important; }
+
+/* ============================ ESTRUCTURA: título arriba, submenú y contenido ============================
+   Solo en pantalla: al imprimir (recibos, mini PDF) manda el diseño de la app, que ya esconde todo lo demás. */
+@media screen {
+  body.app {
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr);
+    grid-template-areas: "tit tit" "menu cont";
+    column-gap: 20px;
+    align-items: start;
+    /* Las filas a su alto: con una sección corta, lo que sobra de pantalla queda abajo (sin esto se reparte entre
+       las filas, el título se estira y el submenú baja y sube según la sección) */
+    align-content: start;
+    min-height: 100vh;
+    padding: var(--erp-pad-y) var(--erp-pad-x);
+  }
+  body.app .main { display: contents; }
+  body.app .content { grid-area: cont; padding: 0; min-width: 0; }
+  /* «Pantalla grande» de Registros: sin submenú, el contenido a lo ancho */
+  body.app.rg-grande .sidebar { display: none; }
+  body.app.rg-grande .content { grid-column: 1 / -1; }
+
+  /* Título de la página, como TituloPagina del panel */
+  .topbar {
+    grid-area: tit;
+    position: static;
+    height: auto;
+    min-height: 0;
+    margin: 0 0 18px;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  .topbar-title, .asist-top h1 {
+    margin: 0;
+    font-size: 27px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    color: var(--erp-marron-osc);
+  }
+
+  /* Submenú: tarjeta blanca a la izquierda, fija al bajar, la abierta rellena en marrón */
+  .sidebar {
+    grid-area: menu;
+    position: sticky;
+    top: 14px;
+    bottom: auto;
+    left: auto;
+    z-index: 5;
+    width: auto;
+    padding: 6px;
+    background: #fff;
+    border: 1px solid var(--erp-linea);
+    border-radius: 14px;
+    box-shadow: none;
+    transform: none !important;
+    transition: none;
+  }
+  .sb-nav { padding: 0; gap: 2px; flex: none; }
+  .sb-link {
+    gap: 11px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #24352a;
+  }
+  .sb-link svg { color: #56655c; }
+  .sb-link:hover { background: #eef5ef; color: #24352a; }
+  .sb-link.active { background: var(--erp-marron); color: #fff; font-weight: 800; box-shadow: none; }
+  .sb-link.active svg { color: #fff; }
+  /* «Usuarios y permisos» va suelto debajo de los atajos: alineado con el resto */
+  .sidebar > .sb-link { margin: 2px 0 0 !important; }
+
+  /* Atajos (+ Registrar pago, adelantos, turno, horas extra): botones del panel, no de cuatro colores */
+  .sb-cta { margin-top: 6px; padding: 8px 2px 4px; border-top: 1px solid #e3ebe4; }
+  .sb-cta .btn-primary {
+    justify-content: flex-start !important;
+    margin-top: 6px !important;
+    background: #fff !important;
+    color: var(--erp-marron) !important;
+    border: 1.5px solid var(--erp-arena) !important;
+  }
+  .sb-cta .btn-primary:first-child { margin-top: 0 !important; }
+  .sb-cta .btn-primary:hover { background: var(--erp-naranja-suave) !important; border-color: var(--erp-naranja) !important; }
+}
+
+/* PC angosta, tablet y celular: el submenú es una fila debajo del título (como el del panel) */
+@media screen and (max-width: 999px) {
+  body.app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tit" "menu" "cont"; }
+  .sidebar {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "nav nav" "cta usu";
+    gap: 8px 6px;
+    margin: 0 0 16px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .sb-nav { grid-area: nav; flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .sb-nav::-webkit-scrollbar { display: none; }
+  .sb-link {
+    flex: none;
+    min-height: 40px;
+    padding: 0 14px;
+    gap: 8px;
+    border: 1px solid var(--erp-linea);
+    background: #fff;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .sb-link.active { border-color: var(--erp-marron); }
+  .sb-cta { grid-area: cta; display: flex; gap: 6px; margin: 0; padding: 0; border: 0; overflow-x: auto; scrollbar-width: none; }
+  .sb-cta::-webkit-scrollbar { display: none; }
+  .sb-cta .btn-primary { flex: none; width: auto !important; margin-top: 0 !important; min-height: 36px; padding: 0 14px; }
+  .sidebar > .sb-link { grid-area: usu; align-self: start; margin: 0 !important; min-height: 36px; }
+}
+@media screen and (min-width: 700px) and (max-width: 999px) {
+  /* con mouse, deslizar de costado sin barra no se descubre: las filas bajan de renglón */
+  .sb-nav, .sb-cta { flex-wrap: wrap; overflow: visible; }
+}
+@media screen and (max-width: 699px) {
+  /* celular: las dos filas se deslizan de borde a borde y «Usuarios y permisos» va en su renglón (al lado de los
+     atajos los cortaba a la mitad de la pantalla) */
+  .sidebar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nav" "cta" "usu"; }
+  .sb-nav, .sb-cta { margin: 0 calc(-1 * var(--erp-pad-x)); padding: 0 var(--erp-pad-x); scroll-padding: 0 var(--erp-pad-x); }
+  .sidebar > .sb-link { justify-self: start; }
+}
+@media screen and (max-width: 560px) {
+  .topbar-title, .asist-top h1 { font-size: 22px; }
+  .topbar { margin-bottom: 14px; }
+}
+
+/* ======================================= PIEZAS ======================================= */
+
+/* Botones: los del panel (píldora, letra gruesa) */
+.btn-primary, .btn-sec, .btn-fila {
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.btn-primary { background: var(--erp-naranja); padding: 9px 18px; min-height: 38px; }
+.btn-primary:hover { background: var(--erp-naranja-600); }
+.btn-sec {
+  background: #fff;
+  color: var(--erp-marron);
+  border: 1.5px solid var(--erp-arena);
+  padding: 8px 16px;
+  min-height: 38px;
+}
+.btn-sec:hover { background: var(--erp-naranja-suave); border-color: var(--erp-naranja); }
+.btn-danger { color: var(--c-danger); border-color: #efc2bc; }
+.btn-danger:hover { background: #fdecea; border-color: var(--c-danger); }
+.btn-fila { background: var(--erp-naranja); box-shadow: none; }
+.btn-fila:hover { filter: none; background: var(--erp-naranja-600); }
+.btn-icon, .nav-btn { border-radius: 10px; border: 1.5px solid var(--erp-linea); color: var(--erp-marron); }
+.btn-icon:hover, .nav-btn:hover { background: #eef5ef; }
+.link-btn { color: var(--erp-naranja-600); }
+
+/* Filtros en píldora (Todos · Mensual · Semanal…, rangos de adelantos): como los períodos del panel */
+.adel-rango {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1.5px solid var(--erp-arena);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--erp-marron);
+}
+.adel-rango.sel { background: var(--erp-marron); border-color: var(--erp-marron); color: #fff; }
+
+/* Solapas y opciones de a pares (Mes/Semana, Planilla/Registros, modos): la elegida en marrón */
+.modo-tabs, .rg-toggle, .fer-modo, .vista-toggle, .adel-vista, .rg-zoom, .asist-sec {
+  border: 1.5px solid var(--erp-linea);
+  border-radius: 10px;
+  background: #fff;
+  flex: none; /* en una fila angosta se achicaban y cortaban la palabra («Sem…») */
+}
+.modo-tab, .rg-toggle button, .fer-modo button, .vt-btn, .adel-vista button, .rg-zoom button, .asist-sec button {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--erp-marron);
+}
+.modo-tab.act, .rg-toggle button.sel, .fer-modo button.sel, .vt-btn.act, .adel-vista button.sel, .asist-sec button.act {
+  background: var(--erp-marron);
+  color: #fff;
+}
+.rg-tab {
+  border: 1.5px solid var(--erp-linea);
+  border-radius: 10px;
+  font-weight: 700;
+  color: var(--erp-marron);
+}
+.rg-tab.sel { background: var(--erp-marron); border-color: var(--erp-marron); color: #fff; }
+/* Elegir un valor adentro de una ventana (horas a mano): como las opciones del panel */
+.aj-chip.on { background: var(--erp-naranja-suave); border-color: var(--erp-naranja); color: var(--erp-naranja-600); }
+
+/* Tarjetas: bordes suaves, radio y sombra del panel */
+.card, .emp-item, .emp-card, .form-panel, .stat-card, .filtros, .cal-panel, .info-sec, .info-intro,
+.fer-dia, .fer-ley, .rg-ex, .rg-col, .recibo, .tbl-wrap, .rg-scroll, .grid-scroll, .empty-state, .ap-box, .rg-sec {
+  border-color: var(--c-border);
+  box-shadow: var(--erp-sombra);
+}
+.card, .form-panel, .stat-card, .filtros, .cal-panel, .info-sec, .recibo, .tbl-wrap, .rg-scroll, .grid-scroll,
+.empty-state, .rg-ex, .rg-col { border-radius: 16px; }
+.emp-item, .fer-dia, .ap-box { border-radius: 14px; }
+.emp-item:hover, .emp-card:hover { box-shadow: 0 4px 16px rgba(12, 59, 34, 0.08); }
+.empty-state { box-shadow: none; }
+
+/* Títulos de cada pantalla y de cada bloque */
+.page-head h3 { font-size: 19px; font-weight: 800; color: var(--erp-marron-osc); }
+.form-panel h4, .rc-head h4 {
+  font-size: 15px;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--erp-marron);
+}
+.stat-val { font-size: 23px; font-weight: 800; color: var(--erp-marron-osc); }
+
+/* Empleados: el círculo con las iniciales, en los tonos del panel */
+.emp-av { background: #e7f2ea; color: var(--erp-marron); }
+.emp-name { font-weight: 800; }
+
+/* Etiquetas: píldoras como los chips del panel */
+.badge {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.badge::first-letter { text-transform: uppercase; }
+.bo { background: #fff1e6; border-color: #fed7aa; color: #9a3412; }
+.bg { background: #e7f2ea; border-color: #c6e0cd; color: #166534; }
+.bgr { background: #f1f4f1; border-color: var(--erp-linea); color: var(--erp-taupe); }
+
+/* Campos */
+.field label {
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--erp-marron);
+}
+.field input, .field select, .toolbar select, .filtro select, .hist-row select, .hist-row input {
+  border-radius: 10px;
+  min-height: 38px;
+  font-family: inherit;
+}
+input, select, textarea, button { font-family: inherit; }
+
+/* Tablas: como las del panel (encabezado sin fondo, rayita de abajo, fila resaltada al pasar) */
+.tbl thead th {
+  background: #fff;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: var(--erp-taupe);
+  border-bottom: 2px solid #e3ebe4;
+}
+.tbl tbody td { border-top: 1px solid #e8eee9; }
+.tbl tbody tr:hover { background: #f5faf6; }
+.tbl tfoot td { background: #f1f7f2; border-top: 2px solid var(--erp-naranja); color: var(--erp-marron-osc); }
+.tbl .neto { color: var(--erp-naranja-600); }
+.rg-grid thead th, .asist thead th, .asist thead th.nom, .rg-grid thead .rg-nom { background: #f7faf7; color: var(--erp-taupe); }
+
+/* Ventanas: el fondo y las esquinas de las del panel */
+.modal-back, .ficha-back { background: rgba(12, 59, 34, 0.45); }
+.modal-card { border-radius: 20px; padding: 22px; box-shadow: 0 20px 60px rgba(12, 59, 34, 0.2); }
+.modal-card h4 { font-size: 17px; font-weight: 800; }
+.ficha-modal { border-radius: 20px; }
+.ficha-tit { color: var(--erp-marron-osc); }
+
+/* Aviso de abajo */
+.toast { border-radius: 12px; border-color: var(--c-border); box-shadow: 0 8px 24px rgba(12, 59, 34, 0.14); font-weight: 600; }
+
+/* ================================ PLANILLA DE ASISTENCIAS ================================ */
+@media screen {
+  .asist-top {
+    position: static;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    padding: var(--erp-pad-y) var(--erp-pad-x) 0;
+    background: none;
+    color: var(--erp-marron-osc);
+  }
+  .asist-top h1 { flex: 1 1 260px; order: 0; }
+  .asist-top .btn-sec { min-height: 38px !important; padding: 0 16px !important; }
+  /* «Ir a la app» vuelve a la pantalla de Sueldos: se ve como un botón del panel */
+  .asist-top a[href="index.html"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1.5px solid var(--erp-arena);
+    background: #fff;
+    font-size: 0;
+    font-weight: 700;
+    color: var(--erp-marron);
+  }
+  .asist-top a[href="index.html"]::before { content: "← Volver a Sueldos"; font-size: 13.5px; }
+  .asist-top a[href="index.html"]:hover { background: var(--erp-naranja-suave); border-color: var(--erp-naranja); color: var(--erp-marron); }
+  .asist-sec button { min-height: 38px; padding: 0 14px; }
+  .asist-wrap { padding: 18px var(--erp-pad-x) var(--erp-pad-y); }
+  .grid-scroll { max-height: calc(100vh - 240px); }
+  @supports (height: 100dvh) { .grid-scroll { max-height: calc(100dvh - 240px); } }
+}
+@media screen and (max-width: 768px) {
+  .asist-top h1 { flex: 1 1 100%; order: -1; }
+  .asist-top .btn-sec, .asist-top a[href="index.html"] { flex: 1 1 auto; justify-content: center; }
+}
+
+/* Al imprimir (recibo, A pagar, mini PDF) el papel va sin sombras: esta hoja carga después que la de la app y, si no,
+   la sombra de las tarjetas pisaba su «.recibo { box-shadow: none }» de impresión */
+@media print {
+  * { box-shadow: none !important; }
+}

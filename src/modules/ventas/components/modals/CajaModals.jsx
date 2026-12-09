@@ -15,7 +15,7 @@ import { httpClient } from '@core/services/httpClient.js';
 import { TildeControlar } from '@modules/gerencia/panels/cashflow/CajasAControlar.jsx';
 import { useTildeControlar, useUmbralControlar } from '@modules/gerencia/panels/cashflow/tildeControlar.js';
 import { diaEnPalabras, hoyLocal, rendirDesdeHasta } from '@shared/utils/plazoCaja.js';
-import { EmpleadoAdelanto } from '@shared/components/EmpleadoAdelanto.jsx';
+import { EmpleadoAdelanto, MesSueldo } from '@shared/components/EmpleadoAdelanto.jsx';
 import { horaAr } from '@shared/utils/hora.js';
 
 const norm = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
@@ -275,6 +275,9 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
   /* Adelanto de sueldo (0221): a qué empleado, obligatorio. */
   const [personalId, setPersonalId] = useState('');
   const esAdelanto = !esPagoProveedor && !!concepto?.esAdelanto;
+  /* Pago de sueldo (9/12/2026): a qué empleado y de qué mes, obligatorios. */
+  const [sueldoMes, setSueldoMes] = useState('');
+  const esSueldo = !esPagoProveedor && !!concepto?.esSueldo;
 
   /**
    * UN SOLO BUSCADOR CON TODOS LOS PROVEEDORES (24/11/2026, pedido del dueño):
@@ -336,7 +339,7 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
    * pago igual al mismo proveedor; el siguiente "Sí" lo confirma a propósito. */
   const [gemelo, setGemelo] = useState(null);
   const enviando = useRef(false);
-  const firma = [tipo, destino, importe, motivo, conceptoId, alProveedor, tipoProveedor, proveedorId, referencia, fleteVale, personalId].join('|');
+  const firma = [tipo, destino, importe, motivo, conceptoId, alProveedor, tipoProveedor, proveedorId, referencia, fleteVale, personalId, sueldoMes].join('|');
   const firmaConfirmada = useRef('');
   if (confirmando && firmaConfirmada.current !== firma) { setConfirmando(false); setGemelo(null); }
 
@@ -348,6 +351,8 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
     } else {
       if (!concepto) { toast('Elegí el concepto.', 'err'); return false; }
       if (esAdelanto && !personalId) { toast('Elegí a qué empleado se le dio el adelanto.', 'err'); return false; }
+      if (esSueldo && !personalId) { toast('Elegí a qué empleado se le pagó el sueldo.', 'err'); return false; }
+      if (esSueldo && !sueldoMes) { toast('Elegí de qué mes es el sueldo.', 'err'); return false; }
     }
     return true;
   };
@@ -402,7 +407,8 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
     const ok = await act(
       ventasApi.movimientoCaja(cajaSesionId, {
         tipo, importe: r2(importe), conceptoId: concepto.id, detalle: motivo.trim(),
-        ...(esAdelanto ? { personalId: Number(personalId) } : {}),
+        ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}),
+        ...(esSueldo ? { sueldoMes } : {}),
         usuarioId: ctx.usuarioId ?? undefined,
         // El relevo (0088): el movimiento manual lo firma quien está en la caja.
         operadorId: operadorId ?? undefined,
@@ -581,10 +587,16 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
         )}
       </div>
 
-      {esAdelanto && (
+      {(esAdelanto || esSueldo) && (
         <div className={s.field}>
           <label htmlFor="empleado-adelanto">Empleado <span className={s.req}>*</span></label>
-          <EmpleadoAdelanto value={personalId} onChange={setPersonalId} />
+          <EmpleadoAdelanto value={personalId} onChange={setPersonalId} sueldo={esSueldo} />
+        </div>
+      )}
+      {esSueldo && (
+        <div className={s.field}>
+          <label htmlFor="mes-sueldo">Sueldo de <span className={s.req}>*</span></label>
+          <MesSueldo value={sueldoMes} onChange={setSueldoMes} />
         </div>
       )}
 
@@ -1777,24 +1789,30 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
   /* Adelanto de sueldo (0221): a qué empleado, obligatorio. */
   const [personalId, setPersonalId] = useState('');
   const esAdelanto = !!concepto?.esAdelanto;
+  /* Pago de sueldo (9/12/2026): a qué empleado y de qué mes, obligatorios. */
+  const [sueldoMes, setSueldoMes] = useState('');
+  const esSueldo = !!concepto?.esSueldo;
   const n = Number(importe);
   const valido = Number.isFinite(n) && n > 0;
   const difAntes = Number(sesion.diferencia) || 0;
   const difDespues = valido ? r2(difAntes + (tipo === 'egreso' ? n : -n)) : difAntes;
-  const sc = useSegundaConfirmacion(`${tipo}|${importe}|${conceptoId}|${motivo}|${personalId}`);
+  const sc = useSegundaConfirmacion(`${tipo}|${importe}|${conceptoId}|${motivo}|${personalId}|${sueldoMes}`);
   const confirmar = () => sc.clic(
     () => {
       setError('');
       if (!valido) { setError('Escribí el importe.'); return false; }
       if (!concepto) { setError('Elegí el concepto.'); return false; }
       if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
+      if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
+      if (esSueldo && !sueldoMes) { setError('Elegí de qué mes es el sueldo.'); return false; }
       if (motivo.trim().length < 5) { setError('Escribí la descripción: qué fue y quién avisó.'); return false; }
       return true;
     },
     async () => {
       try {
         const r = await ventasApi.movimientoPosterior(sesion.id, {
-          tipo, importe: n, conceptoId: concepto.id, detalle: motivo.trim(), confirmado: true, ...(esAdelanto ? { personalId: Number(personalId) } : {}),
+          tipo, importe: n, conceptoId: concepto.id, detalle: motivo.trim(), confirmado: true,
+          ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}), ...(esSueldo ? { sueldoMes } : {}),
         });
         toast(`${tipo === 'egreso' ? 'Egreso' : 'Ingreso'} asentado en el turno #${sesion.id}. Diferencia del cierre: ${money(r.sesion.diferencia)}.`, 'ok');
         onHecho();
@@ -1828,10 +1846,16 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
           Los conceptos de gasto no van acá: el gasto olvidado se carga en Gastos (pagado) y acá su egreso, por ejemplo con «Otro egreso».
         </div>
       </div>
-      {esAdelanto && (
+      {(esAdelanto || esSueldo) && (
         <div className={s.field}>
           <label htmlFor="empleado-adelanto-posterior">Empleado <span className={s.req}>*</span></label>
-          <EmpleadoAdelanto id="empleado-adelanto-posterior" value={personalId} onChange={setPersonalId} />
+          <EmpleadoAdelanto id="empleado-adelanto-posterior" value={personalId} onChange={setPersonalId} sueldo={esSueldo} />
+        </div>
+      )}
+      {esSueldo && (
+        <div className={s.field}>
+          <label htmlFor="mes-sueldo-posterior">Sueldo de <span className={s.req}>*</span></label>
+          <MesSueldo id="mes-sueldo-posterior" value={sueldoMes} onChange={setSueldoMes} />
         </div>
       )}
       <div className={s.field}>

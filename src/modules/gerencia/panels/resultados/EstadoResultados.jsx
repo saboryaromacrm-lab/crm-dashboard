@@ -16,7 +16,7 @@ import {
  * `columnas`: [{ key, titulo, sub, col }] — `col` es lo que arma `columna()`.
  */
 export function TablaEstado({ datos, columnas, mesesOrigen, abiertos, alternar }) {
-  const filas = renglones(columnas.map((c) => c.col), datos?.rubros ?? [], abiertos, { empleados: datos?.empleados, sucursales: datos?.sucursales });
+  const filas = renglones(columnas.map((c) => c.col), datos?.rubros ?? [], abiertos, { empleados: datos?.empleados, sucursales: datos?.sucursales, fichas: datos?.fichas });
   const enCurso = textoEnCurso(datos, mesesOrigen);
   const retiros = columnas.map((c) => c.col.retiros);
   const hayRetiros = retiros.some((v) => Math.abs(v) > 0.004);

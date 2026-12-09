@@ -13,6 +13,8 @@ import { textoReparto } from '../domain/reparto.js';
  * con la que Resultados calcula el costo de cada mes —sueldo bruto, cargas del
  * empleador y 1/12 de aguinaldo— en el local de cada uno. Los pagos de sueldos
  * cargados en Gastos no se suman encima (serían dos veces lo mismo).
+ * Desde diciembre 2026 Resultados toma lo liquidado en Sueldos (crm-api
+ * src/sueldos/costo.ts): la planilla queda para los meses de antes.
  */
 export function SueldosTab() {
   const { openModal } = useGastos();
@@ -73,6 +75,9 @@ export function SueldosTab() {
         <Stat label={`Empleados activos${enLocal}`} value={activos.length} />
         <Stat label={sucId ? `Costo de un mes${enLocal} (su parte)` : 'Costo de un mes (con aguinaldo)'} value={money(total)} />
         <Stat label={`Aguinaldo que se aparta por mes${enLocal}`} value={money(aguinaldo)} />
+      </div>
+      <div className={cx(s.callout, s.info)}>
+        Desde <b>diciembre 2026</b> Resultados toma los sueldos de lo liquidado en <b>Sueldos</b> (lo que cobra cada uno, las cargas del recibo y el aguinaldo). Esta planilla queda para los meses de antes.
       </div>
       {error && <div className={cx(s.callout, s.warn)}>No se pudo cargar la planilla: {error}</div>}
       <Table

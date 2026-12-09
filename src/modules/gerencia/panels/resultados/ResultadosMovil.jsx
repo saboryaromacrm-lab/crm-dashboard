@@ -60,7 +60,7 @@ export function ResultadosMovil() {
   const contra = vista?.contra;
   const varVentas = col && contra ? variacion(col.ventasNetas, contra.ventasNetas) : null;
   const obj = vista ? objetivoDe(data.objetivos, [mes], balde) : null;
-  const filas = col ? renglones([col], data.rubros, abiertos, { empleados: data.empleados, sucursales: data.sucursales }) : [];
+  const filas = col ? renglones([col], data.rubros, abiertos, { empleados: data.empleados, sucursales: data.sucursales, fichas: data.fichas }) : [];
   const ivaMes = data?.meses?.find((m) => m.mes === mes)?.iva;
 
   return (
