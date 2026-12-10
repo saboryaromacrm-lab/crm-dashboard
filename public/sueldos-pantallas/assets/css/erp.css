@@ -332,6 +332,21 @@ input, select, textarea, button { font-family: inherit; }
 .tbl .neto { color: var(--erp-naranja-600); }
 .rg-grid thead th, .asist thead th, .asist thead th.nom, .rg-grid thead .rg-nom { background: #f7faf7; color: var(--erp-taupe); }
 
+/* LA PRIMERA COLUMNA QUEDA FIJA al correr una tabla de costado (9/12/2026, pedido del dueño): en la Liq. mensual y
+   las demás, el nombre de la persona no se va de la pantalla. El fondo va con :where() (sin peso): los colores que
+   la app le pone a una celda (sin guardar, subtotal, pagado) siguen mandando; los que van en la fila, se repiten. */
+@media screen {
+  :where(.tbl-wrap > table.tbl) > :where(thead, tbody, tfoot) > tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: inset -1px 0 0 #e3ebe4;
+  }
+  :where(.tbl-wrap > table.tbl > tbody > tr > td:first-child) { background: #fff; }
+  :where(.tbl-wrap .tbl tr.ro, .tbl-wrap .tbl tr.nopay) > td:first-child { background: #fcfcfb; }
+  :where(.tbl-wrap .tbl tbody tr:hover) > td:first-child { background: #f5faf6; }
+}
+
 /* Ventanas: el fondo y las esquinas de las del panel */
 .modal-back, .ficha-back { background: rgba(12, 59, 34, 0.45); }
 .modal-card { border-radius: 20px; padding: 22px; box-shadow: 0 20px 60px rgba(12, 59, 34, 0.2); }

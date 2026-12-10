@@ -37,7 +37,10 @@
 }
 
 .contentInner {
-  max-width: 1440px;
+  /* EL ANCHO (9/12/2026, pedido del dueño: «en los laterales dentro de una sección quedan vacíos»): el contenido usa
+     la pantalla. Con el tope de antes (1440 px) en una pantalla ancha quedaba un tercio vacío a los costados y las
+     tablas anchas (Sueldos › Liq. mensual) se corrían de costado igual. El tope queda para pantallas enormes. */
+  max-width: 2560px;
   margin: 0 auto;
   padding: var(--crm-space-4);
 }
