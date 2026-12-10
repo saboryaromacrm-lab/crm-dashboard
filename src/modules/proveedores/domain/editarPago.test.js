@@ -35,3 +35,14 @@ test('efectivo por transferencia y pago mixto', () => {
   assert.equal(b.medio, 'efectivo');
   assert.deepEqual(b.formas[1], { medio: 'transferencia', importe: 500000, fecha: undefined, cuentaAMano: 'mi hermano' });
 });
+
+test('lo que pagó Coffit conserva su cuenta de Coffit al modificarlo (0256)', () => {
+  const coffit = formDesdePago({ ...pago, medio: 'pago_coffit', cuentaPropiaId: 21 }, []);
+  assert.equal(coffit.cuentaId, '21');
+  assert.equal(cuerpoEdicion(coffit).cuentaPropiaId, 21);
+  // Un pago viejo de Coffit, sin cuenta: no manda ninguna.
+  const viejo = formDesdePago({ ...pago, medio: 'pago_coffit', cuentaPropiaId: null }, []);
+  assert.equal(cuerpoEdicion(viejo).cuentaPropiaId, undefined);
+  // El efectivo no lleva cuenta.
+  assert.equal('cuentaPropiaId' in cuerpoEdicion(formDesdePago({ ...pago, medio: 'efectivo' }, [])), false);
+});

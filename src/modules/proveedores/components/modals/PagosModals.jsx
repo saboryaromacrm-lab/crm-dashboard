@@ -8,7 +8,7 @@ import {
 } from '../ui.jsx';
 import { DatosParaElBanco } from './EcheqsModals.jsx';
 import { AvisoSegundaConfirmacion, textoBoton, useSegundaConfirmacion } from '@modules/gastos/components/segundaConfirmacion.jsx';
-import { CuentaPropiaSelect, cuentaDelPago, nombreCuentaElegida, useCuentasPropias } from '@shared/components/CuentaPropiaSelect.jsx';
+import { CuentaPropiaSelect, cuentaDelPago, negocioDe, nombreCuentaElegida, useCuentasPropias } from '@shared/components/CuentaPropiaSelect.jsx';
 import { cubiertoALaCuenta, repartirPago } from '../../domain/pagosSinAplicar.js';
 import { PARTE_VACIA } from '../../domain/partesPago.js';
 import { PartesPago } from '../PartesPago.jsx';
@@ -90,8 +90,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const [referencia, setReferencia] = useState('');
   const [cambioPor, setCambioPor] = useState('');
   const [desdeCaja, setDesdeCaja] = useState(true);
-  /* Quién paga la parte de Coffit de lo tildado: '' (sin elegir), 'coffit' o 'yo'. */
+  /* Quién paga lo de Coffit de lo tildado: '' (sin elegir), 'coffit' (su parte; vos el resto), 'todo' (Coffit paga todo) o 'yo'. */
   const [quienCoffit, setQuienCoffit] = useState('');
+  /* De qué cuenta DE COFFIT sale lo que paga Coffit (0256): las de Sabor y Aroma no se ofrecen ahí. */
+  const [cuentaCoffitId, setCuentaCoffitId] = useState('');
   const esCambio = modo === 'simple' && medio === CAMBIO;
   const conEcheq = modo === 'echeq';
   /* La ficha completa (CUIT, correo, días de pago) para hacer el echeq en el home banking. */
@@ -172,13 +174,22 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     .map((d) => ({ d, importe: r2(Math.min(d.coffit ?? 0, restanteDe(d))) }))
     .filter((x) => x.importe > EPS);
   const sumaCoffit = r2(partesCoffit.reduce((a, x) => a + x.importe, 0));
-  /* Se pregunta si hay parte de Coffit y también parte propia: si todo es de
-   * Coffit, alcanza con el medio «Lo pagó Coffit». El echeq cubre la factura entera. */
-  const preguntaCoffit = !conEcheq && !(modo === 'simple' && medio === 'pago_coffit')
-    && sumaCoffit > EPS && aCubrir - sumaCoffit > EPS;
-  const pagaCoffit = preguntaCoffit && quienCoffit === 'coffit';
-  /** Lo que de verdad sale de la cuenta de Sabor y Aroma. */
+  /* ¿Hay algo tildado que no es de Coffit? Lo de Sabor y Aroma de lo que se paga. */
+  const hayMio = aCubrir - sumaCoffit > EPS;
+  const deSya = r2(Math.max(0, aCubrir - sumaCoffit));
+  /* Con parte de Coffit en lo tildado, se pregunta quién paga (el echeq cubre la factura entera).
+   * Elegir el medio «Lo pagó Coffit» a mano ya es la respuesta: todo lo paga Coffit. */
+  const medioCoffit = modo === 'simple' && medio === 'pago_coffit';
+  const preguntaCoffit = !conEcheq && !medioCoffit && sumaCoffit > EPS;
+  /* Lo elegido, si sigue valiendo con lo tildado: «su parte y vos el resto» solo si hay parte tuya. */
+  const quien = preguntaCoffit && (quienCoffit === 'todo' || quienCoffit === 'yo' || (quienCoffit === 'coffit' && hayMio)) ? quienCoffit : '';
+  const pagaCoffit = quien === 'coffit';
+  /* PAGAR TODO DESDE COFFIT (10/12/2026, pedido del dueño): un solo pago «Lo pagó Coffit» por todo lo tildado. */
+  const todoCoffit = !conEcheq && (medioCoffit || quien === 'todo');
+  /** Lo que sale en ESTE pago: el tuyo (si Coffit paga su parte aparte) o el de Coffit (si paga todo). */
   const importe = pagaCoffit ? r2(aCubrir - sumaCoffit) : aCubrir;
+  /** Lo que transfiere Coffit: su parte, o todo. */
+  const montoCoffit = todoCoffit ? importe : sumaCoffit;
   /* Los fletes no pueden superar lo tildado: sobraría flete sin documento
    * contra el cual imputarse y el pago quedaría en cero o negativo. */
   const fleteExcedido = elegidos.length > 0 && sumaFletes - sumaElegidos > EPS;
@@ -188,12 +199,12 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const mezcla = elegidos.some((d) => d.tipo === 'gasto') && elegidos.some((d) => d.tipo !== 'gasto');
   const destino = elegidos.length && elegidos[0].tipo === 'gasto' ? 'gastos' : 'mercaderia';
 
-  const usaEfectivo = !conEcheq && (modo === 'simple'
+  const usaEfectivo = !conEcheq && !todoCoffit && (modo === 'simple'
     ? medio === 'efectivo' || esCambio
     : formas.some((x) => x.medio === 'efectivo' && Number(x.importe) > 0));
   /* Si la plata sale por banco, a mano el CBU/alias del proveedor para copiarlo (10/10/2026). */
   const porBanco = (m) => m === 'transferencia' || m === 'deposito' || m === CAMBIO;
-  const usaBanco = !conEcheq && (modo === 'simple' ? porBanco(medio) : formas.some((x) => porBanco(x.medio)));
+  const usaBanco = !conEcheq && (todoCoffit || (modo === 'simple' ? porBanco(medio) : formas.some((x) => porBanco(x.medio))));
   const { data: cuentasBanco, error: errorCuentas } = useResource(`cuentas-banco:${proveedor.id}`, () => provApi.cuentas(proveedor.id), { enabled: usaBanco || pagaCoffit });
   const copiar = (texto, aviso) => navigator.clipboard.writeText(texto)
     .then(() => toast(aviso, 'ok'), () => toast('No se pudo copiar al portapapeles.', 'err'));
@@ -205,16 +216,18 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     <Btn small onClick={() => copiar(paraElBanco(n), `Importe copiado: ${paraElBanco(n)}`)} title="Para pegarlo en el home banking">{titulo}</Btn>
   );
   const botonCopiar = importe > EPS && botonImporte(importe);
-  /* Todo lo que Coffit necesita para transferir su parte, en un solo texto para pasárselo. */
+  /* Todo lo que Coffit necesita para transferir (su parte, o todo), en un solo texto para pasárselo. */
   const copiarParaCoffit = () => copiar([
     `Pago de Coffit a ${proveedor.nombre}`,
-    `Importe: ${money(sumaCoffit)}`,
+    `Importe: ${money(montoCoffit)}`,
     ...(cuentasBanco ?? []).map((c) => `CBU/Alias: ${c.cbuAlias}${c.titular ? ` (${c.titular})` : ''}`),
-    `Por: ${partesCoffit.map((x) => `${x.d.etiqueta} (${money(x.importe)})`).join(' · ')}`,
+    `Por: ${(todoCoffit ? elegidos.map((d) => ({ d, importe: restanteDe(d) })) : partesCoffit).map((x) => `${x.d.etiqueta} (${money(x.importe)})`).join(' · ')}`,
   ].join('\n'), 'Copiados los datos para Coffit.');
   const sumaFormas = r2(formas.reduce((a, x) => a + (Number(x.importe) || 0), 0));
   const { cuentas: misCuentas } = useCuentasPropias();
   const nombreCuenta = nombreCuentaElegida(cuentaId, misCuentas);
+  const nombreCuentaCoffit = nombreCuentaElegida(cuentaCoffitId, misCuentas);
+  const hayCuentasCoffit = (misCuentas ?? []).some((c) => c.activa && negocioDe(c) === 'coffit');
   const alternar = (d) => setTildados((m) => {
     const k = claveDoc(d);
     return { ...m, [k]: !m[k] };
@@ -224,19 +237,24 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   /* Sale plata: segunda confirmación + candado del doble clic (27/9/2026). */
   const conf = useSegundaConfirmacion(JSON.stringify([
     Object.keys(tildados).filter((k) => tildados[k]), Object.keys(fletesTildados).filter((k) => fletesTildados[k]),
-    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, desdeCaja, cambioPor, quienCoffit,
+    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, desdeCaja, cambioPor, quienCoffit, cuentaCoffitId,
   ]));
   const validar = () => {
     if (mezcla || fleteExcedido) return pagarDirecto(false, true);
     if (soloFletes) return true;
-    if (preguntaCoffit && !quienCoffit) {
-      toast(`Elegí quién paga la parte de Coffit (${money(sumaCoffit)}).`, 'err');
+    if (preguntaCoffit && !quien) {
+      toast(hayMio ? `Elegí quién paga la parte de Coffit (${money(sumaCoffit)}).` : 'Elegí quién paga: Coffit o vos.', 'err');
       return false;
     }
     if (!(importe > 0)) {
       toast(elegidos.length ? 'Los documentos tildados no suman nada.' : 'Poné el importe del pago.', 'err');
       return false;
     }
+    if ((pagaCoffit || todoCoffit) && hayCuentasCoffit && !cuentaCoffitId) {
+      toast('Elegí de qué cuenta de Coffit sale.', 'err');
+      return false;
+    }
+    if (todoCoffit) return true;
     if (esCambio && !cambioPor.trim()) { toast('Escribí quién hizo la transferencia (a quién le diste el efectivo).', 'err'); return false; }
     if (modo !== 'simple') {
       if (!formas.some((x) => Number(x.importe) > 0)) { toast('Cargá al menos una parte del pago.', 'err'); return false; }
@@ -317,10 +335,19 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
             : { comprobanteId: d.docId, importe: imp }))
         : undefined,
       fletes: repartoFletes.lineas.length ? repartoFletes.lineas : undefined,
-      /* Lo que transfiere Coffit: nace su pago «Lo pagó Coffit» en el mismo acto. */
+      /* Lo que transfiere Coffit: nace su pago «Lo pagó Coffit» en el mismo acto, desde su cuenta. */
       parteCoffit: pagaCoffit ? partesCoffit.map((x) => ({ comprobanteId: x.d.docId, importe: x.importe })) : undefined,
     };
-    if (esCambio) {
+    if (pagaCoffit) {
+      const cc = cuentaDelPago(cuentaCoffitId);
+      body.cuentaCoffitId = cc.cuentaPropiaId;
+      body.cuentaCoffitAMano = cc.cuentaAMano;
+    }
+    if (todoCoffit) {
+      /* Todo lo paga Coffit: un solo pago «Lo pagó Coffit», de una cuenta suya. */
+      body.medio = 'pago_coffit';
+      Object.assign(body, cuentaDelPago(cuentaCoffitId));
+    } else if (esCambio) {
       body.medio = 'transferencia';
       body.cambioPor = cambioPor.trim();
     } else if (modo === 'simple') {
@@ -344,6 +371,8 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       provApi.crearPago(body),
       pagaCoffit
         ? `Listo: tu pago de ${money(importe)} y el de Coffit por ${money(sumaCoffit)}, aplicados a ${elegidos.length} documento(s).`
+        : todoCoffit && elegidos.length
+          ? `Listo: Coffit pagó ${money(importe)}, aplicado a ${elegidos.length} documento(s).${deSya > EPS ? ` En su cuenta corriente te quedan ${money(deSya)} a su favor.` : ''}`
         : elegidos.length
           ? `Pago registrado y aplicado a ${elegidos.length} documento(s).`
           : 'Pago registrado. Queda a cuenta: se aplica desde la factura.',
@@ -365,8 +394,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         conEcheq ? { texto: 'Hacer el echeq…', clase: 'btn-primary', onClick: hacerEcheq } : {
           texto: textoBoton(
             conf,
-            soloFletes ? `Descontar ${money(sumaFletes)} de flete…` : importe > 0 ? `Pagar ${money(importe)}…` : 'Pagar…',
-            soloFletes ? `Sí, descontar ${money(sumaFletes)}` : `Sí, pagar ${money(importe)}`,
+            soloFletes ? `Descontar ${money(sumaFletes)} de flete…`
+              : todoCoffit ? (importe > 0 ? `Lo paga Coffit: ${money(importe)}…` : 'Lo paga Coffit…')
+              : importe > 0 ? `Pagar ${money(importe)}…` : 'Pagar…',
+            soloFletes ? `Sí, descontar ${money(sumaFletes)}` : todoCoffit ? `Sí, lo pagó Coffit: ${money(importe)}` : `Sí, pagar ${money(importe)}`,
           ),
           clase: 'btn-primary',
           onClick: pagar,
@@ -377,13 +408,22 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       <AvisoSegundaConfirmacion confirmando={conf.confirmando} gemelo={conf.gemelo}>
         {soloFletes
           ? <>Se descuentan <strong>{money(sumaFletes)}</strong> de flete ya pagado: no sale plata nueva.</>
+          : todoCoffit ? <>
+            <strong>Coffit</strong> le paga <strong>{money(importe)}</strong> a <strong>{proveedor.nombre}</strong>
+            {nombreCuentaCoffit ? <> desde <strong>{nombreCuentaCoffit}</strong></> : null} («Lo pagó Coffit»)
+            {elegidos.length ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</> : <>, a cuenta.</>}
+            {' '}No sale plata de Sabor y Aroma.
+            {elegidos.length && deSya > EPS
+              ? <> De eso, <strong>{money(deSya)} no eran de Coffit</strong>: en su cuenta corriente te quedan a su favor (se los debés).</>
+              : !elegidos.length ? <> En su cuenta corriente entran {money(importe)} a su favor.</> : null}
+          </>
           : <>
             Sale un pago de <strong>{money(importe)}</strong> a <strong>{proveedor.nombre}</strong>
             {esCambio ? <> por transferencia que hace <strong>{cambioPor.trim() || '—'}</strong> a cambio de tu efectivo</>
               : modo === 'simple' ? <> por {medio === 'pago_coffit' ? <strong>Coffit, con su plata</strong> : medio}{medio === 'transferencia' && nombreCuenta ? <> desde <strong>{nombreCuenta}</strong></> : null}</>
                 : <> en {formas.filter((x) => Number(x.importe) > 0).length} partes</>}
             {usaEfectivo && hayTurno && desdeCaja ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
-            {pagaCoffit ? <>, y Coffit le paga <strong>{money(sumaCoffit)}</strong> desde su cuenta («Lo pagó Coffit»)</> : null}
+            {pagaCoffit ? <>, y Coffit le paga <strong>{money(sumaCoffit)}</strong> desde {nombreCuentaCoffit ? <strong>{nombreCuentaCoffit}</strong> : 'su cuenta'} («Lo pagó Coffit»)</> : null}
             {elegidos.length
               ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</>
               : <>, a cuenta.</>}
@@ -488,38 +528,63 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         </>
       )}
 
-      {/* ============ LA PARTE DE COFFIT de lo tildado (4/12/2026) ============ */}
+      {/* ============ LA PARTE DE COFFIT de lo tildado (4/12/2026) ============
+       * y PAGAR TODO DESDE COFFIT (10/12/2026, pedido del dueño). Lo que paga
+       * Coffit sale de una cuenta DE COFFIT (0256): acá se elige cuál. */}
       {preguntaCoffit && (
         <>
-          <div className={s['section-title']}>☕ La parte de Coffit: {money(sumaCoffit)}</div>
+          <div className={s['section-title']}>
+            ☕ {hayMio ? <>La parte de Coffit: {money(sumaCoffit)}</> : <>Todo lo tildado es de Coffit: {money(sumaCoffit)}</>}
+          </div>
           <div className={s.hint} style={{ marginTop: 0 }}>
-            {partesCoffit.map((x) => `${x.d.etiqueta}: ${money(x.importe)}`).join(' · ')}. ¿Quién paga esa parte?
+            {partesCoffit.map((x) => `${x.d.etiqueta}: ${money(x.importe)}`).join(' · ')}. ¿Quién paga?
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '4px 0 8px' }}>
+            {hayMio && (
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <input type="radio" name="quien-coffit" checked={quien === 'coffit'} onChange={() => setQuienCoffit('coffit')} />
+                <span>
+                  <strong>Coffit paga su parte, vos el resto.</strong> Vos transferís {money(deSya)} y Coffit {money(sumaCoffit)} desde su cuenta:
+                  quedan dos pagos, el tuyo y «Lo pagó Coffit», y a Coffit no se le suma a su cuenta.
+                </span>
+              </label>
+            )}
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <input type="radio" name="quien-coffit" checked={quienCoffit === 'coffit'} onChange={() => setQuienCoffit('coffit')} />
+              <input type="radio" name="quien-coffit" checked={quien === 'todo'} onChange={() => setQuienCoffit('todo')} />
               <span>
-                <strong>La paga Coffit, desde su cuenta.</strong> Vos transferís {money(aCubrir - sumaCoffit)} y Coffit {money(sumaCoffit)}:
-                quedan dos pagos, el tuyo y «Lo pagó Coffit», y a Coffit no se le suma a su cuenta.
+                {hayMio ? (
+                  <>
+                    <strong>Coffit paga todo, desde su cuenta.</strong> Coffit transfiere {money(aCubrir)} y no sale plata tuya: queda un
+                    solo pago «Lo pagó Coffit». Los {money(deSya)} que no eran de Coffit te quedan como <strong>deuda con Coffit</strong> en su cuenta corriente.
+                  </>
+                ) : (
+                  <><strong>La paga Coffit, desde su cuenta.</strong> Coffit transfiere {money(aCubrir)}: queda el pago «Lo pagó Coffit» y su parte saldada.</>
+                )}
               </span>
             </label>
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <input type="radio" name="quien-coffit" checked={quienCoffit === 'yo'} onChange={() => setQuienCoffit('yo')} />
+              <input type="radio" name="quien-coffit" checked={quien === 'yo'} onChange={() => setQuienCoffit('yo')} />
               <span>
-                <strong>La pago yo.</strong> Transferís {money(aCubrir)} y Coffit te debe {money(sumaCoffit)} en su cuenta corriente.
+                <strong>{hayMio ? 'Pago todo yo.' : 'La pago yo.'}</strong> Transferís {money(aCubrir)} y Coffit te debe {money(sumaCoffit)} en su cuenta corriente.
               </span>
             </label>
           </div>
-          {pagaCoffit && (
-            <div className={s.callout} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span>Vos transferís <strong>{money(importe)}</strong></span>
-                {botonImporte(importe)}
+          {(pagaCoffit || todoCoffit) && (
+            <div className={s.callout} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className={s.field} style={{ margin: 0 }}>
+                <label>¿De qué cuenta de Coffit sale? <span className={s.req}>*</span></label>
+                <CuentaPropiaSelect negocio="coffit" value={cuentaCoffitId} onChange={setCuentaCoffitId} />
               </div>
+              {pagaCoffit && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>Vos transferís <strong>{money(importe)}</strong></span>
+                  {botonImporte(importe)}
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span>Coffit transfiere <strong>{money(sumaCoffit)}</strong>, al mismo CBU</span>
-                {botonImporte(sumaCoffit)}
-                <Btn small onClick={copiarParaCoffit} title="Proveedor, importe, CBU y factura, para mandárselo a Coffit">Copiar datos para Coffit</Btn>
+                <span>Coffit transfiere <strong>{money(montoCoffit)}</strong>{pagaCoffit ? ', al mismo CBU' : ''}</span>
+                {botonImporte(montoCoffit)}
+                <Btn small onClick={copiarParaCoffit} title="Proveedor, importe, CBU y facturas, para mandárselo a Coffit">Copiar datos para Coffit</Btn>
               </div>
             </div>
           )}
@@ -533,7 +598,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
 
       <div className={s['form-grid']}>
         <div className={s.field}>
-          <label>{pagaCoffit ? 'Lo que transferís vos' : sumaFletes > EPS ? 'A transferir (ya con el flete descontado)' : 'Importe'}</label>
+          <label>{pagaCoffit ? 'Lo que transferís vos' : todoCoffit ? 'Lo que transfiere Coffit' : sumaFletes > EPS ? 'A transferir (ya con el flete descontado)' : 'Importe'}</label>
           {elegidos.length ? (
             <>
               <input value={money(importe)} disabled />
@@ -545,7 +610,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
                     {money(sumaElegidos)} de documentos − {money(sumaFletes)} de flete ya pagado.
                     Los documentos quedan saldados igual.
                   </>
-                ) : pagaCoffit ? null : (
+                ) : pagaCoffit || quien === 'todo' ? null : (
                   <>Es la suma exacta de lo tildado. Para entregar otra cifra, destildá todo y queda a cuenta.</>
                 )}
               </div>
@@ -578,7 +643,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
             </>
           )}
         </div>
-        <div className={s.field}>
+        {quien !== 'todo' && <div className={s.field}>
           <label>¿Cómo salió la plata?</label>
           <select value={modo} onChange={(e) => setModo(e.target.value)}>
             <option value="simple">Un solo medio</option>
@@ -593,10 +658,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
               <DatosParaElBanco prov={ficha} desde={hoyISO()} />
             </>
           )}
-        </div>
-        {modo === 'simple' && (
+        </div>}
+        {(modo === 'simple' || quien === 'todo') && (
           <>
-            <div className={s.field}>
+            {quien !== 'todo' && <div className={s.field}>
               <label>Medio real</label>
               <select value={medio} onChange={(e) => setMedio(e.target.value)}>
                 {Object.entries(MEDIOS_PAGO_REAL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -611,14 +676,20 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
                 </div>
               )}
               {medio === 'echeq' && <DatosParaElBanco prov={ficha} desde={fecha} />}
-            </div>
-            {medio === 'transferencia' && (
+            </div>}
+            {quien !== 'todo' && medio === 'transferencia' && (
               <div className={s.field}>
                 <label>¿De qué cuenta salió?</label>
                 <CuentaPropiaSelect value={cuentaId} onChange={setCuentaId} />
               </div>
             )}
-            {esCambio && (
+            {medioCoffit && (
+              <div className={s.field}>
+                <label>¿De qué cuenta de Coffit salió? <span className={s.req}>*</span></label>
+                <CuentaPropiaSelect negocio="coffit" value={cuentaCoffitId} onChange={setCuentaCoffitId} />
+              </div>
+            )}
+            {quien !== 'todo' && esCambio && (
               <div className={s.field}>
                 <label>¿Quién hizo la transferencia? <span className={s.req}>*</span></label>
                 <input value={cambioPor} maxLength={80} onChange={(e) => setCambioPor(e.target.value)} placeholder="A quién le diste el efectivo" />
@@ -633,7 +704,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         )}
       </div>
 
-      {modo === 'mixto' && (
+      {modo === 'mixto' && quien !== 'todo' && (
         <>
           <PartesPago formas={formas} setFormas={setFormas} total={importe} />
           {parteEcheq && <DatosParaElBanco prov={ficha} desde={parteEcheq.fecha || fecha} />}
@@ -936,6 +1007,12 @@ export function EditarPagoModal({ pagoId, onChange }) {
               <div className={s.field}>
                 <label>¿De qué cuenta salió?</label>
                 {sinPlata ? <input value={pago.cuentaPropiaNombre || '—'} disabled /> : <CuentaPropiaSelect value={form.cuentaId} onChange={poner('cuentaId')} />}
+              </div>
+            )}
+            {form.modo === 'simple' && form.medio === 'pago_coffit' && (
+              <div className={s.field}>
+                <label>¿De qué cuenta de Coffit salió?</label>
+                <input value={pago.cuentaPropiaNombre || '—'} disabled />
               </div>
             )}
             {form.modo === 'simple' && form.medio === EDIT_CAMBIO && (

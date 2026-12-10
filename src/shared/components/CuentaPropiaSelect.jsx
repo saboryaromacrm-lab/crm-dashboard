@@ -20,6 +20,10 @@ export const nombreCuentaElegida = (value, cuentas) => (String(value ?? '').star
   ? `${String(value).slice(A_MANO.length).trim()} (a mano)`
   : cuentas?.find((c) => String(c.id) === String(value))?.nombre);
 
+/** De quién es la cuenta (0256): las de Coffit solo se ofrecen cuando paga Coffit. */
+export const negocioDe = (c) => (c?.negocio === 'coffit' ? 'coffit' : 'sya');
+export const NOMBRE_NEGOCIO = { sya: 'Sabor y Aroma', coffit: 'Coffit' };
+
 /** La lista de Mis cuentas (todas, activas primero), viva en todo el ERP. */
 export const useCuentasPropias = () => useSyncExternalStore(cuentasPropias.subscribe, cuentasPropias.estado);
 
@@ -35,12 +39,17 @@ export const useCuentasPropias = () => useSyncExternalStore(cuentasPropias.subsc
  * mi hermano». La escribe cualquiera que paga, no se agrega a Mis cuentas y
  * queda asentada en el pago como «… (a mano)». Se manda con `cuentaDelPago`.
  * `aMano={false}` la saca donde ya hay otra forma de decirlo.
+ *
+ * DE QUIÉN ES (0256, 10/12/2026, pedido del dueño): `negocio` dice qué cuentas
+ * se ofrecen. 'sya' (lo de siempre): las de Sabor y Aroma. 'coffit': las de
+ * Coffit, solo cuando el pago es «Lo pagó Coffit». El servidor rechaza cruzarlas.
  */
-export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
+export function CuentaPropiaSelect({ value, onChange, style, aMano = true, negocio = 'sya' }) {
   const { cuentas, error } = useCuentasPropias();
   const { can } = usePermissions();
   const puedeCargar = can(PERMISO_CARGAR);
-  const activas = (cuentas ?? []).filter((c) => c.activa);
+  const activas = (cuentas ?? []).filter((c) => c.activa && negocioDe(c) === negocio);
+  const deCoffit = negocio === 'coffit';
   const unica = activas.length === 1 ? String(activas[0].id) : '';
   const [nueva, setNueva] = useState(null);
   const [errorNueva, setErrorNueva] = useState('');
@@ -50,7 +59,7 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
   const agregar = async () => {
     if (!nueva.trim()) { setErrorNueva('Escribí el nombre de la cuenta (por ejemplo «Mercado Pago»).'); return; }
     try {
-      const c = await cuentasPropias.crear({ nombre: nueva.trim() });
+      const c = await cuentasPropias.crear({ nombre: nueva.trim(), negocio });
       onChange(String(c.id));
       setNueva(null);
       setErrorNueva('');
@@ -64,9 +73,9 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', ...style }}>
         <input
           autoFocus maxLength={80} value={value.slice(A_MANO.length)} aria-label="Otra cuenta, escrita a mano"
-          placeholder="¿De qué cuenta? Ej.: cuenta de mi hermano" onChange={(e) => onChange(A_MANO + e.target.value)}
+          placeholder={deCoffit ? '¿De qué cuenta de Coffit?' : '¿De qué cuenta? Ej.: cuenta de mi hermano'} onChange={(e) => onChange(A_MANO + e.target.value)}
         />
-        <Btn small onClick={() => onChange('')}>Elegir de mis cuentas</Btn>
+        <Btn small onClick={() => onChange('')}>{deCoffit ? 'Elegir de las de Coffit' : 'Elegir de mis cuentas'}</Btn>
       </div>
     );
   }
@@ -75,7 +84,7 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, ...style }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <input
-            autoFocus maxLength={60} value={nueva} placeholder="Nombre de la cuenta (Mercado Pago, Galicia…)"
+            autoFocus maxLength={60} value={nueva} placeholder={deCoffit ? 'Nombre de la cuenta de Coffit' : 'Nombre de la cuenta (Mercado Pago, Galicia…)'}
             onChange={(e) => setNueva(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && agregar()}
           />
           <Btn small variant="btn-primary" onClick={agregar}>Agregar</Btn>
@@ -93,9 +102,9 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
   if (!activas.length) {
     return (
       <div className={s.hint} style={{ margin: 0, ...style }}>
-        No tenés cuentas cargadas, así que no se pide de cuál salió.{' '}
+        {deCoffit ? 'No hay cuentas de Coffit cargadas, así que no se pide de cuál salió.' : 'No tenés cuentas cargadas, así que no se pide de cuál salió.'}{' '}
         {puedeCargar
-          ? <Btn small onClick={() => setNueva('')}>Agregar una cuenta</Btn>
+          ? <Btn small onClick={() => setNueva('')}>{deCoffit ? 'Agregar una cuenta de Coffit' : 'Agregar una cuenta'}</Btn>
           : 'Se cargan en Gerencia › Cash Flow › Configuración.'}
         {aMano && <>{' '}<Btn small onClick={() => onChange(A_MANO)}>Escribir otra cuenta</Btn></>}
       </div>
@@ -103,13 +112,18 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true }) {
   }
   return (
     <select
-      value={value} style={style} aria-label="De qué cuenta salió"
+      value={value} style={style} aria-label={deCoffit ? 'De qué cuenta de Coffit salió' : 'De qué cuenta salió'}
       onChange={(e) => (e.target.value === NUEVA ? setNueva('') : onChange(e.target.value))}
     >
-      <option value="">— Elegí la cuenta —</option>
+      <option value="">{deCoffit ? '— Elegí la cuenta de Coffit —' : '— Elegí la cuenta —'}</option>
       {activas.map((c) => <option key={c.id} value={c.id}>{c.detalle ? `${c.nombre} · ${c.detalle}` : c.nombre}</option>)}
+      {/* La que el pago ya tenía y no está entre estas (de otro negocio o desactivada): se ve, para no perderla en silencio. */}
+      {value && !String(value).startsWith(A_MANO) && !activas.some((c) => String(c.id) === String(value)) && (() => {
+        const c = (cuentas ?? []).find((x) => String(x.id) === String(value));
+        return c ? <option value={c.id}>{c.nombre}{negocioDe(c) !== negocio ? ` (es de ${NOMBRE_NEGOCIO[negocioDe(c)]})` : ' (desactivada)'}</option> : null;
+      })()}
       {aMano && <option value={A_MANO}>Otra cuenta (escribirla a mano)…</option>}
-      {puedeCargar && <option value={NUEVA}>+ Agregar una cuenta…</option>}
+      {puedeCargar && <option value={NUEVA}>{deCoffit ? '+ Agregar una cuenta de Coffit…' : '+ Agregar una cuenta…'}</option>}
     </select>
   );
 }
@@ -127,7 +141,11 @@ export function FiltroCuentaPropia({ value, onChange, className }) {
   return (
     <select className={className} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Cuenta de la que salió">
       <option value="">Todas las cuentas</option>
-      {cuentas.map((c) => <option key={c.id} value={c.id}>{c.activa ? c.nombre : `${c.nombre} (desactivada)`}</option>)}
+      {cuentas.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.nombre}{negocioDe(c) === 'coffit' ? ' (Coffit)' : ''}{c.activa ? '' : ' (desactivada)'}
+        </option>
+      ))}
     </select>
   );
 }

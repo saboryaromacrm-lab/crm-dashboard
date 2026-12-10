@@ -60,7 +60,9 @@ export function cuerpoEdicion(f) {
     return { ...base, medio: partes[0]?.medio ?? 'efectivo', formas: partes };
   }
   if (f.medio === CAMBIO) return { ...base, medio: 'transferencia', formas: [], cambioPor: f.cambioPor.trim() };
-  return { ...base, medio: f.medio, formas: [], ...(f.medio === 'transferencia' ? cuentaDelPago(f.cuentaId) : {}) };
+  /* La transferencia dice de qué cuenta salió; lo que pagó Coffit, de qué cuenta de Coffit (0256). */
+  const llevaCuenta = f.medio === 'transferencia' || f.medio === 'pago_coffit';
+  return { ...base, medio: f.medio, formas: [], ...(llevaCuenta ? cuentaDelPago(f.cuentaId) : {}) };
 }
 
 /** ¿Cambió algo? Guardar sin tocar nada no tiene sentido (el motivo solo no es un cambio). */
