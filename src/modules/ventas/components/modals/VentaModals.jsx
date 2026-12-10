@@ -83,7 +83,8 @@ function CorregirTransferencia({ venta, pago, onHecho, onCancelar }) {
   const elegida = cuentas.find((c) => String(c.id) === elegidaId) ?? cuentas.find((c) => usadas.has(refCuenta(c))) ?? null;
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState('');
-  const importe = Number(pago.importe) || 0;
+  /* Lo TRANSFERIDO (0258): con vuelto en efectivo, a la cuenta llegó importe + vuelto. */
+  const importe = (Number(pago.importe) || 0) + (Number(pago.vuelto) || 0);
   const pasaraPor = elegida ? Math.max(0, Math.round((elegida.pagado + importe - elegida.importe) * 100) / 100) : 0;
   const sc = useSegundaConfirmacion(`${elegida?.id}|${motivo}`);
   const confirmar = () => sc.clic(
@@ -380,7 +381,15 @@ export function DetalleVentaModal({ ventaId, onCambio, volver }) {
                           <td>{MEDIOS_COBRADOS[p.medio] || p.medio}</td>
                           {conMp && <td><SegunMp info={segun.get(p.id)} /></td>}
                           <td>{p.referencia || <span className={s.muted}>—</span>}</td>
-                          <td className={s.num}>{money(p.importe)}</td>
+                          <td className={s.num}>
+                            {money(p.importe)}
+                            {/* Vuelto de una transferencia (0258): lo que dice el comprobante y lo que salió del cajón. */}
+                            {Number(p.vuelto) > 0.009 && (
+                              <div className={s.muted} style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                                transfirió {money(Number(p.importe) + Number(p.vuelto))} · vuelto en efectivo {money(p.vuelto)}
+                              </div>
+                            )}
+                          </td>
                           {conAccion && (
                             <td>
                               {!corrigiendo && corregible(p) && (

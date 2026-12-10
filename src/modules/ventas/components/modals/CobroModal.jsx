@@ -6,6 +6,7 @@ import { ventasApi } from '../../services/ventas.api.js';
 import { MEDIOS_PAGO, nroComprobante } from '../../domain/constants.js';
 import { faltaPorMedios, mediosPermitidos, r2 } from '../../domain/pos.js';
 import { sugerirImporteCuenta, validarTransferenciaProveedor } from '../../domain/cuentasProveedor.js';
+import { admiteVuelto, errorVueltoFila, totalVueltos, transferidoDeFila, vueltoDeFila, vueltoParaEnviar } from '../../domain/vueltoTransferencia.js';
 import { CuentaProveedorPicker } from '../CuentaProveedorPicker.jsx';
 import { FacturaACuit } from '../FacturaACuit.jsx';
 import { Table, Btn, Di, ModalShell, VentaTag, money, fmtFechaHora, s } from '../ui.jsx';
@@ -46,6 +47,13 @@ import { horaAr } from '@shared/utils/hora.js';
  * en el punto de venta) la nota paga primero y los medios cubren solo la
  * diferencia. Si la nota alcanza para todo, lo que sobra se devuelve en el acto:
  * en efectivo del cajón o por el mismo medio, y hay que elegirlo.
+ *
+ * VUELTO DE UNA TRANSFERENCIA (0258): si el cliente ya transfirió MÁS que lo que
+ * paga (le dijeron otro total), el renglón de la transferencia sigue con lo que
+ * paga de la venta y se tilda «Transfirió más que esto»: se carga lo que dice
+ * su comprobante y la diferencia sale del cajón como vuelto. El servidor deja
+ * ese vuelto como un egreso del turno atado a la venta, y a la cuenta disponible
+ * (o a Mercado Pago) le cuenta lo transferido completo.
  */
 const TERC = 'transferencia_proveedor';
 /** El medio de pantalla del cobro por QR de Mercado Pago (0126). */
@@ -284,7 +292,10 @@ export function CobroModal({
     if (!hayTerc) return null;
     for (const x of pagos) {
       if (x.medio !== TERC || !(Number(x.importe) > 0)) continue;
-      const m = validarTransferenciaProveedor(x.importe, (cuentasTerc ?? []).find((c) => c.id === x.cuentaDisponibleId), totalCobrar, x.deMas);
+      /* Con vuelto (0258) a la cuenta le llega lo TRANSFERIDO, y la plata ya está ahí. */
+      const m = validarTransferenciaProveedor(
+        transferidoDeFila(x), (cuentasTerc ?? []).find((c) => c.id === x.cuentaDisponibleId), totalCobrar, x.deMas || vueltoDeFila(x) > 0,
+      );
       if (m) return m;
     }
     return null;
@@ -308,6 +319,11 @@ export function CobroModal({
   );
   const hayEfectivo = efectivoAsignado > 0;
   const vuelto = entregado === '' ? null : r2(Number(entregado) - efectivoAsignado);
+  /* EL VUELTO DE LAS TRANSFERENCIAS (0258): lo transferido de más, que sale del cajón. */
+  const vueltoTransf = condicionPago === 'contado' ? totalVueltos(pagos) : 0;
+  const errorVuelto = condicionPago === 'contado' ? (pagos.map(errorVueltoFila).find(Boolean) ?? null) : null;
+  /* Los medios suman de más y hay una transferencia sin vuelto: casi seguro es eso. */
+  const sugerirVuelto = condicionPago === 'contado' && pagos.some((x) => admiteVuelto(x) && !x.conVuelto && Number(x.importe) > 0);
 
   const excedeCredito = useMemo(() => {
     if (condicionPago !== 'cuenta_corriente' || !cuenta || !cliente?.limiteCredito) return false;
@@ -318,7 +334,11 @@ export function CobroModal({
   // Cambiar de medio suelta la cuenta de proveedor que pudiera tener el renglón.
   const setPago = (i, campo, valor) =>
     setPagos((ps) => ps.map((x, j) => (j === i
-      ? { ...x, [campo]: valor, ...(campo === 'medio' && valor !== TERC ? { cuentaDisponibleId: null, deMas: false } : {}) }
+      ? {
+        ...x, [campo]: valor,
+        ...(campo === 'medio' && valor !== TERC ? { cuentaDisponibleId: null, deMas: false } : {}),
+        ...(campo === 'medio' && !admiteVuelto({ medio: valor }) ? { conVuelto: false, transfirio: '' } : {}),
+      }
       : x)));
   /** Lo que le queda por cobrar a la venta para el renglón `i` (el total menos los otros renglones). */
   const restoPara = (ps, i) => r2(totalCobrar - ps.reduce((a, y, k) => (k === i ? a : a + (Number(y.importe) || 0)), 0));
@@ -395,7 +415,7 @@ export function CobroModal({
           cajaSesionId: cajaSesionId ?? undefined,
           operadorId: operadorId ?? undefined,
           observaciones,
-          pagos: [...pagoNc, ...pagosReales.filter((x) => x.medio !== QR_MP && Number(x.importe) > 0).map((x) => ({ medio: x.medio, importe: r2(x.importe) }))],
+          pagos: [...pagoNc, ...pagosReales.filter((x) => x.medio !== QR_MP && Number(x.importe) > 0).map((x) => ({ medio: x.medio, importe: r2(x.importe), ...vueltoParaEnviar(x) }))],
           ...(aCuit && tipo === 'factura' ? { facturaCuit: { cuit: aCuit.cuit, ...(aCuit.manual ? { manual: aCuit.manual } : {}) } } : {}),
         },
       });
@@ -519,7 +539,8 @@ export function CobroModal({
     } catch {
       toast('La venta se registró bien, pero no se pudo imprimir: reimprimila desde Ventas.', 'err');
     }
-    onCobrado(venta, vuelto && vuelto > 0 ? vuelto : 0);
+    // El vuelto a entregar: el del efectivo y el de las transferencias de más (0258).
+    onCobrado(venta, r2((vuelto && vuelto > 0 ? vuelto : 0) + vueltoTransf));
   };
 
   /** `tipo`: 'ticket' liquida, 'factura' emite comprobante fiscal. */
@@ -548,6 +569,7 @@ export function CobroModal({
       return;
     }
     if (avisoTerc) { toast(avisoTerc, 'err'); return; }
+    if (errorVuelto) { toast(errorVuelto, 'err'); return; }
     if (choqueDescuento) { toast(`${choqueDescuento} Sacá el descuento para cobrar.`, 'err'); return; }
     if (faltaMayorista > 0.01) {
       toast(`Faltan ${money(faltaMayorista)} en ${legiblesMayorista} para cubrir la parte mayorista.`, 'err');
@@ -589,6 +611,8 @@ export function CobroModal({
           pagos: condicionPago === 'contado'
             ? [...pagoNc, ...pagosReales.filter((x) => Number(x.importe) > 0).map((x) => ({
               medio: x.medio, importe: r2(x.importe),
+              // Lo transferido de más que sale del cajón (0258): el servidor lo vuelve a validar.
+              ...vueltoParaEnviar(x),
               /* El PLAN, no el recargo ni el porcentaje: el servidor los
                * calcula con su propia configuración. Mandarle el monto sería
                * dejar que la caja declare cuánto de una venta es financiación. */
@@ -671,7 +695,7 @@ export function CobroModal({
 
   const pagosOk = condicionPago === 'cuenta_corriente'
     ? !(excedeCredito && config.ctaCteBloquearSuperado) && !hayOfertasMedio
-    : Math.abs(faltante) <= 0.01 && !avisoTerc && !(faltaMayorista > 0.01) && !faltaOferta && !choqueDescuento && !(sobraNc > 0.009 && !sobrante);
+    : Math.abs(faltante) <= 0.01 && !avisoTerc && !errorVuelto && !(faltaMayorista > 0.01) && !faltaOferta && !choqueDescuento && !(sobraNc > 0.009 && !sobrante);
   const puedeLiquidar = pagosOk && condicionPago === 'contado' && !medioExigeFactura && !enviando && !aCuit;
   const puedeFacturar = pagosOk && !enviando && (!aCuit || aCuit.listo);
 
@@ -1124,10 +1148,44 @@ export function CobroModal({
             {x.medio === TERC && (
               <CuentaProveedorPicker
                 cuentas={cuentasTerc} total={totalCobrar} loading={cargandoTerc && !cuentasTerc} error={errorTerc}
-                cuentaId={x.cuentaDisponibleId} importe={x.importe} resto={restoPara(pagos, i)} deMas={!!x.deMas}
+                cuentaId={x.cuentaDisponibleId} importe={transferidoDeFila(x)} resto={restoPara(pagos, i)} deMas={!!x.deMas}
+                yaTransferido={vueltoDeFila(x) > 0}
                 onDeMas={(v) => marcarDeMas(i, v, (cuentasTerc ?? []).find((c) => c.id === x.cuentaDisponibleId))}
                 onSeleccionar={(c) => elegirCuenta(i, c)} onRefrescar={recargarTerc}
               />
+            )}
+            {/* VUELTO DE UNA TRANSFERENCIA (0258): el importe de arriba es lo que
+                paga de la venta; acá va lo que dice el comprobante del cliente. */}
+            {admiteVuelto(x) && (
+              <div className={p.vueltoTransf}>
+                <label className={p.vueltoTransfTilde}>
+                  <input
+                    type="checkbox" checked={!!x.conVuelto}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setPagos((ps) => ps.map((y, j) => (j === i ? { ...y, conVuelto: on, transfirio: on ? (y.transfirio ?? '') : '' } : y)));
+                    }}
+                  />
+                  Transfirió más que esto: le doy el vuelto en efectivo
+                </label>
+                {x.conVuelto && (
+                  <div className={p.vueltoTransfFila}>
+                    <div className={s.field} style={{ marginBottom: 0 }}>
+                      <label>Cuánto transfirió (lo que dice su comprobante)</label>
+                      <input
+                        type="number" min="0" step="0.01" autoFocus
+                        value={x.transfirio ?? ''}
+                        onChange={(e) => setPago(i, 'transfirio', e.target.value)}
+                      />
+                    </div>
+                    <div className={p.vueltoTransfMonto}>
+                      <span>Vuelto en efectivo</span>
+                      <strong>{money(vueltoDeFila(x))}</strong>
+                    </div>
+                  </div>
+                )}
+                {x.conVuelto && errorVueltoFila(x) && <div className={s.hint} style={{ margin: '6px 0 0' }}>{errorVueltoFila(x)}</div>}
+              </div>
             )}
             </div>
           ))}
@@ -1141,12 +1199,26 @@ export function CobroModal({
           {/* El medio que exige factura ya no avisa (5/10/2026, pedido del dueño):
               «Liquidar» desaparece y la venta se cierra facturada. */}
 
+          {/* El vuelto de las transferencias (0258), grande como el del efectivo: es plata que sale del cajón. */}
+          {vueltoTransf > 0 && (
+            <div className={p.vuelto} style={{ marginTop: 'var(--crm-space-3)' }}>
+              <span>Vuelto en efectivo · transfirió de más</span>
+              <span className={p.vueltoValor}>{money(vueltoTransf)}</span>
+            </div>
+          )}
+
           {/* Solo habla cuando algo está mal; si los pagos suman justo, silencio. */}
           {Math.abs(faltante) > 0.01 && (
             <div className={cx(s.callout, s.warn)} style={{ marginTop: 'var(--crm-space-3)' }}>
               {faltante > 0
                 ? <>Falta asignar <strong>{money(faltante)}</strong> (asignado {money(pagado)} de {money(totalCobrar)}).</>
-                : <>Los medios suman <strong>{money(-faltante)}</strong> de más.</>}
+                : <>
+                  Los medios suman <strong>{money(-faltante)}</strong> de más.
+                  {sugerirVuelto && (
+                    <> Si el cliente transfirió de más y le das el vuelto en efectivo, dejá en la transferencia lo que
+                      paga de la venta y tildá <strong>«Transfirió más que esto»</strong>.</>
+                  )}
+                </>}
             </div>
           )}
         </>

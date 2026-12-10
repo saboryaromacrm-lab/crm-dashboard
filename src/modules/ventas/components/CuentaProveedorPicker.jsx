@@ -22,9 +22,14 @@ import p from '../styles/Pos.module.css';
  * esta cuenta (`resto`; sin él, el importe cargado) pasa lo que le falta, se
  * pregunta. Tildado (`deMas`), entra lo que transfirió: la cuenta queda pasada,
  * lo de más a cuenta del proveedor, y administración recibe el aviso.
+ *
+ * VUELTO EN EFECTIVO (0258): `importe` es lo TRANSFERIDO (lo que paga de la
+ * venta + el vuelto) y `yaTransferido` dice que la plata ya está en la cuenta:
+ * puede pasarse de lo que le faltaba sin preguntar «de más».
  */
 export function CuentaProveedorPicker({
   cuentas, total, loading, error, cuentaId, importe, resto, deMas = false, onDeMas, onSeleccionar, onRefrescar,
+  yaTransferido = false,
 }) {
   const { toast } = useVentas();
   const ofrecidas = useMemo(() => (cuentas ?? []).filter((c) => seOfrece(c, total)), [cuentas, total]);
@@ -78,8 +83,8 @@ export function CuentaProveedorPicker({
     );
   }
 
-  const aviso = validarTransferenciaProveedor(importe, elegida, total, deMas);
-  const preguntaDeMas = onDeMas && elegida && (deMas || pideDeMas(elegida, resto ?? importe));
+  const aviso = validarTransferenciaProveedor(importe, elegida, total, deMas || yaTransferido);
+  const preguntaDeMas = onDeMas && elegida && !yaTransferido && (deMas || pideDeMas(elegida, resto ?? importe));
 
   return (
     <div className={p.terc}>

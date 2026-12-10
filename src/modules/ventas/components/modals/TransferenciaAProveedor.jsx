@@ -38,10 +38,16 @@ const EPS = 0.009;
 const clave = (d) => `${d.tipo}-${d.docId}`;
 const masNuevaPrimero = (a, b) => new Date(b.fecha) - new Date(a.fecha);
 
-/** `pago`: el renglón «Transferencia» de la venta (`id`, `importe`). */
+/**
+ * Lo TRANSFERIDO por el renglón (0258): con vuelto en efectivo, importe + vuelto.
+ * Desde la Conciliación MP el renglón ya viene con lo transferido y sin `vuelto`.
+ */
+const transferido = (pago) => (Number(pago?.importe) || 0) + (Number(pago?.vuelto) || 0);
+
+/** `pago`: el renglón «Transferencia» de la venta (`id`, `importe`, `vuelto`). */
 export function TransferenciaAProveedor({ pago, onHecho, onCancelar }) {
   const { toast } = useVentas();
-  const importe = Number(pago.importe) || 0;
+  const importe = transferido(pago);
   const { data: padron, loading: cargandoPadron } = useResource('proveedores-padron', () => ventasApi.proveedoresPadron());
   const opciones = useMemo(() => (padron ?? []).map((p) => ({ id: p.id, nombre: p.nombre })), [padron]);
   const [proveedorId, setProveedorId] = useState('');
@@ -235,7 +241,7 @@ export function DeshacerTransferenciaDirecta({ pago, onHecho, onCancelar }) {
   );
   return (
     <div className={cx(s.callout, s.warn)} style={{ display: 'grid', gap: 10, marginTop: 'var(--crm-space-2)' }}>
-      <strong>La transferencia de {money(pago.importe)} no fue a {pago.directoA}</strong>
+      <strong>La transferencia de {money(transferido(pago))} no fue a {pago.directoA}</strong>
       <span className={s.hint} style={{ margin: 0 }}>
         Se anula el pago a {pago.directoA} y el renglón vuelve a «Transferencia»: se vuelve a esperar en la Conciliación MP.
         Si ese pago ya está aplicado a una factura, primero desaplicalo en Proveedores (en cuenta libre se desaplica solo).
@@ -248,7 +254,7 @@ export function DeshacerTransferenciaDirecta({ pago, onHecho, onCancelar }) {
           onChange={(e) => setMotivo(e.target.value)}
         />
       </div>
-      <AvisoSegundaConfirmacion {...sc}>Se anula el pago de {money(pago.importe)} a {pago.directoA}.</AvisoSegundaConfirmacion>
+      <AvisoSegundaConfirmacion {...sc}>Se anula el pago de {money(transferido(pago))} a {pago.directoA}.</AvisoSegundaConfirmacion>
       {error && <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Btn small onClick={onCancelar}>Cancelar</Btn>

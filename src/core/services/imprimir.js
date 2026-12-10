@@ -1525,7 +1525,13 @@ function bloqueFormaPago(venta, moneda) {
     /* Un cambio (0236) sale con la nota que lo pagó: la referencia es «Nota de crédito B 00032-00000002». */
     const nombre = op ? `QR Mercado Pago (op. ${op[1]})`
       : p.medio === 'nota_credito' && p.referencia ? p.referencia : (MEDIO_PAPEL[p.medio] || p.medio);
-    return `<tr><td>${esc(nombre + cuotas)}</td><td class="n">${moneda(p.importe)}</td></tr>`;
+    /* Vuelto de una transferencia (0258): el papel dice lo que transfirió y lo que se le devolvió en mano. */
+    const vuelto = Number(p.vuelto) || 0;
+    const conVuelto = vuelto > 0.009
+      ? `<tr><td>&nbsp;&nbsp;Transfirió</td><td class="n">${moneda((Number(p.importe) || 0) + vuelto)}</td></tr>`
+        + `<tr><td>&nbsp;&nbsp;Vuelto en efectivo</td><td class="n">${moneda(vuelto)}</td></tr>`
+      : '';
+    return `<tr><td>${esc(nombre + cuotas)}</td><td class="n">${moneda(p.importe)}</td></tr>${conVuelto}`;
   });
   if (venta.condicionPago === 'cuenta_corriente') {
     const pagado = pagos.reduce((s, p) => s + (Number(p.importe) || 0), 0);

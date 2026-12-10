@@ -850,3 +850,24 @@
 }
 .miPedidoQuitar:hover { background: color-mix(in srgb, var(--crm-color-danger) 14%, transparent); }
 .miPedidoQuitar:focus-visible { outline: 2px solid var(--crm-color-danger); outline-offset: 1px; }
+
+/* ---------------- Vuelto de una transferencia (0258) ---------------- */
+/* Debajo del renglón de la transferencia: el tilde, lo que dice el comprobante
+   del cliente y el vuelto que sale del cajón. */
+.vueltoTransf {
+  margin: -2px 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--crm-radius-md);
+  border: 1px dashed var(--crm-color-border, rgba(0, 0, 0, 0.18));
+}
+.vueltoTransfTilde { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; cursor: pointer; }
+.vueltoTransfFila {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--crm-space-3);
+  align-items: end;
+  margin-top: 8px;
+}
+.vueltoTransfMonto { display: grid; justify-items: end; font-size: 12px; color: var(--crm-color-text-muted); }
+.vueltoTransfMonto strong { font-size: 20px; color: var(--crm-color-text); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .vueltoTransfFila { grid-template-columns: 1fr; } .vueltoTransfMonto { justify-items: start; } }
