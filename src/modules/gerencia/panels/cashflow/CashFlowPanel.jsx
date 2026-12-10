@@ -765,7 +765,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
     if (!cambioAProv && !concepto && !provGasto) { setError('Elegí el concepto o el proveedor de gastos.'); return false; }
     if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
     if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
-    if (esSueldo && !sueldoMes) { setError('Elegí de qué mes es el sueldo.'); return false; }
+    if (esSueldo && !sueldoMes) { setError('Elegí qué se paga: el sueldo de qué mes o el aguinaldo.'); return false; }
     if (!cambioAProv && concepto?.pideDetalle && !detalle.trim()) { setError(`Escribí el detalle: «${concepto.nombre}» lo pide.`); return false; }
     if (!Number.isFinite(n) || n <= 0) { setError('Escribí el importe.'); return false; }
     if (!fecha || fecha > hoy()) { setError('La fecha tiene que ser hoy o anterior.'); return false; }
@@ -847,7 +847,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
         <Campo label="Importe *"><input type="number" min="0" step="0.01" inputMode="decimal" value={importe} onChange={(e) => setImporte(e.target.value)} autoFocus /></Campo>
       </div>
       {(esAdelanto || esSueldo) && <Campo label="Empleado *"><EmpleadoAdelanto value={personalId} onChange={setPersonalId} sueldo={esSueldo} /></Campo>}
-      {esSueldo && <Campo label="Sueldo de *"><MesSueldo value={sueldoMes} onChange={setSueldoMes} /></Campo>}
+      {esSueldo && <Campo label="Qué se paga *"><MesSueldo value={sueldoMes} onChange={setSueldoMes} /></Campo>}
       {provGasto && (
         <Aviso tono="info">
           Le pagás a <strong>{provGasto.nombre}</strong>{provGasto.deudaGastos > 0 ? <> (le debés {money(provGasto.deudaGastos)} en gastos)</> : ' (no le debés ningún gasto cargado: queda todo a cuenta)'}: en el paso siguiente

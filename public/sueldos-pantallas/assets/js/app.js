@@ -225,9 +225,17 @@
     if (!tieneInicio(emp)) return false;
     return (anio * 12 + mes) < (emp.vigAnio * 12 + emp.vigMes);
   }
+  /* Una semana es de antes del acuerdo si empieza antes del mes de arranque: lo de antes se pagaba por fuera. Salvo
+     (10/12/2026, auditoría) la que cruza al mes de arranque de quien entró esa misma semana o después (un semanal
+     nuevo, o una etapa semanal que arranca a mitad de semana): no tiene nada pagado de antes, así que se le pagan los
+     días desde que entró y desde el día 1 del mes de arranque (diasSemanaEmp). Antes perdía la semana entera: el que
+     entraba el miércoles 2/12 con el acuerdo desde diciembre, sus 4 días de la semana del 30/11. */
   function antesDelInicioSemana(emp, lunes) {
     if (!tieneInicio(emp)) return false;
-    return lunes.getTime() < new Date(emp.vigAnio, emp.vigMes, 1).getTime();
+    const ini = new Date(emp.vigAnio, emp.vigMes, 1);
+    if (lunes.getTime() >= ini.getTime()) return false;
+    const cruza = addDias(lunes, DIAS_LABORALES - 1).getTime() >= ini.getTime();
+    return !(cruza && emp.ingreso && emp.ingreso >= isoDate(lunes));
   }
   /* Sueldo acordado que regía en un mes según el HISTORIAL: el último cambio
      con vigencia anterior o igual a ese mes. null = sin acuerdo para ese mes. */
@@ -1447,11 +1455,13 @@
     const viejo = lunes.getFullYear() * 12 + lunes.getMonth() < PROP_DESDE;
     const ing = viejo ? "" : (emp.ingreso || "");
     const fin = !viejo && +emp.activo === 0 && emp.fechaCierre ? emp.fechaCierre : "";
+    // Los días de antes del mes de arranque no (la semana que cruza a ese mes: ver antesDelInicioSemana)
+    const arranque = tieneInicio(emp) ? isoDate(new Date(emp.vigAnio, emp.vigMes, 1)) : "";
     let n = 0;
     for (let i = 0; i < DIAS_LABORALES; i++) {
       const d = addDias(lunes, i), fi = isoDate(d);
       if (anio != null && (d.getFullYear() !== anio || d.getMonth() !== mes)) continue;
-      if ((ing && fi < ing) || (fin && fi > fin)) continue;
+      if ((ing && fi < ing) || (fin && fi > fin) || fi < arranque) continue;
       n++;
     }
     return n;
@@ -2092,7 +2102,8 @@
   let vacManual = [];    // ya tomadas SIN fechas, cargadas a mano en la ficha: [{id, empId, periodo, dias, nota}]
   let acuerdoHist = {};  // etapas del acuerdo con fecha: {empId: [{desde, tipo, monto, horasPactadas, valorHora, nota}]} (ver ETAPAS)
   let apTildes = {};     // "A pagar": "anio-mes" -> [empId] con el sobre ya preparado (en el servidor)
-  let adelantosReg = []; // adelantos registrados uno por uno: [{id, empId, fecha, monto, nota, anio, mes, lunes}]
+  let adelantosReg = []; // adelantos registrados uno por uno: [{id, empId, fecha, monto, nota, anio, mes, lunes, extId}]
+  let adelCajaPend = []; // ERP: adelantos de la caja que no pudieron entrar solos [{extId, empId, nombre, dia, monto, lugar, motivo}]
   let horasExtraReg = []; // horas extra registradas una por una: [{id, empId, fecha, horas, nota, anio, mes, lunes}]
   let reemplazosReg = []; // quién cubre a quién (Registros): [{id, fecha, franja, ausenteId, reemplazoId, motivo, vacId, horas, extra}]
   let locales = [];       // locales: [{id, nombre, activo}]
@@ -2230,6 +2241,7 @@
     aguiPagos = (d.aguiPagos || []).map(p => ({ ...p, id: +p.id, empId: +p.empId, anio: +p.anio, sem: +p.sem, monto: +p.monto }));
     aguiRecibos = (d.aguiRecibos || []).map(r => ({ ...r, empId: +r.empId, anio: +r.anio, sem: +r.sem, neto: +r.neto, bruto: +r.bruto, costo: +r.costo }));
     pagosCaja = d.pagosCaja ? d.pagosCaja.map(p => ({ ...p, empId: +p.empId, anio: +p.anio, mes: +p.mes, monto: +p.monto })) : null;
+    adelCajaPend = (d.adelantosCaja || []).map(a => ({ ...a, empId: +a.empId, monto: +a.monto }));
     cacheMesDatos = new Map();
     adelantosReg = (d.adelantos || []).map(a => ({ ...a, empId: +a.empId, monto: +a.monto,
       anio: a.anio == null ? null : +a.anio, mes: a.mes == null ? null : +a.mes, lunes: a.lunes || null }));
@@ -3070,7 +3082,10 @@
           ${i < ult ? `<input type="text" inputmode="decimal" class="in-monto" data-agcm="${i}" value="${fmtMonto(c.monto)}"${d}>` : `<b>$ ${fmtMonto(c.monto)}</b>`}${c.paga ? ` <span class="ag-ok" title="Paga">✓</span>` : c.falta < c.monto ? ` <span class="mut">falta ${ars(c.falta)}</span>` : ""}</div>`; }).join("")}</div>`;
     // Lo pagado de un lado (en mano o por banco), con su botón para pagar lo que falta
     const pagosHTML = (medio, pagado, saldo, btn) => {
-      const lista = f.pagos.filter(p => p.medio === medio).map(p => `<div>${fechaDMA(p.fecha)} · <b>${ars(p.monto)}</b> · ${esc(p.quien)}${edita ? ` <button type="button" class="btn-icon" data-aganular="${p.id}" title="Anular este pago${medio === "mano" ? " (la cuota vuelve a quedar pendiente)" : ""}">✕</button>` : ""}</div>`).join("");
+      // Los pagados desde la caja del ERP (egreso «Sueldos» con este aguinaldo) se anulan en la caja, no acá
+      const lista = f.pagos.filter(p => p.medio === medio).map(p => `<div>${fechaDMA(p.fecha)} · <b>${ars(p.monto)}</b> · ${esc(p.quien)}${p.caja
+        ? ` <span class="mut" title="Salió de la caja como pago de aguinaldo: si está mal, se anula en la caja">· de la caja</span>`
+        : edita ? ` <button type="button" class="btn-icon" data-aganular="${p.id}" title="Anular este pago${medio === "mano" ? " (la cuota vuelve a quedar pendiente)" : ""}">✕</button>` : ""}</div>`).join("");
       return `<div>${saldo > 0 ? `Pagado <b>${ars(pagado)}</b> · falta <b>${ars(saldo)}</b>` : `<span class="ag-ok">✓ Todo pago</span>`}</div>
         ${lista ? `<div class="ag-pagos">${lista}</div>` : ""}
         ${edita && !off && saldo > 0 && !(agPago && agPago.empId === e.id && agPago.medio === medio) ? `<button type="button" class="btn-sec ag-pagar" data-agpagar="${medio}">${btn} Pagar</button>` : ""}`;
@@ -6784,6 +6799,7 @@
     document.body.classList.add("print-doc");
     card.innerHTML = `<div class="recibo ap-doc" style="border:none;box-shadow:none;padding:0;max-width:100%">
       <h4 style="margin-bottom:4px">A pagar en efectivo — ${MESES[m]} ${anio}</h4>
+      ${adelCajaPendHTML()}
       <p class="hist-ayuda" style="margin:0 0 12px">Mes trabajado: se paga a principios de <b>${mesDeCobro(anio, m)}</b>.
         Ya están descontados los adelantos.${pagosCaja ? ` Se paga desde la caja: egreso <b>«Sueldos»</b> con la persona y el mes de ${MESES[m]}. Se tilda solo cuando está pagado completo.` : ""}</p>
       <div class="ap-tot">
@@ -7348,9 +7364,11 @@
     const f = adelLista, c = content();
     c.innerHTML = `<div class="page-head"><h3>Adelantos</h3>
         ${puede("adelantos") ? `<div class="toolbar">
-          <button class="btn-sec" id="ad_erp" title="Traer los adelantos cargados en la caja del ERP">⇩ Traer de la caja (ERP)</button>
+          <button class="btn-sec" id="ad_erp" title="Los adelantos de la caja de un mes: los que entraron solos, los que no y por qué">Adelantos de la caja</button>
           <button class="btn-primary" id="ad_nuevo">+ Registrar adelanto</button></div>` : ""}</div>
-      <p class="hist-ayuda" style="margin:0 0 12px">Se descuentan <b>siempre de lo que cobra en negro</b> (en mano). En la liquidación se ven en la columna Adelantos.</p>
+      <p class="hist-ayuda" style="margin:0 0 12px">Se descuentan <b>siempre de lo que cobra en negro</b> (en mano). En la liquidación se ven en la columna Adelantos.
+        Los que se dan en la caja con el empleado elegido <b>entran solos</b>, y si se anulan en la caja se borran solos.</p>
+      ${adelCajaPendHTML()}
       <div class="adel-lista">${registradosHTML(f)}</div>`;
     const $ = (id) => c.querySelector("#" + id);
     if ($("ad_nuevo")) $("ad_nuevo").onclick = () => abrirModalAdelantos();
@@ -7369,7 +7387,8 @@
     c.querySelectorAll("[data-adelborrar]").forEach(b => b.onclick = async () => {
       const a = adelantosReg.find(x => x.id === +b.dataset.adelborrar);
       const emp = a && empleados.find(e => e.id === a.empId);
-      if (!a || !confirm(`¿Borrar el adelanto de ${ars(a.monto)} a ${emp ? emp.nombre : "—"} del ${fechaDMA(a.fecha)}? Vuelve a sumar en lo que cobra.`)) return;
+      if (!a || !confirm(`¿Borrar el adelanto de ${ars(a.monto)} a ${emp ? emp.nombre : "—"} del ${fechaDMA(a.fecha)}? Vuelve a sumar en lo que cobra.${a.extId
+        ? "\n\nSalió de la caja: si está mal, lo mejor es anularlo en la caja (acá se borra solo). Si lo borrás acá, no vuelve a entrar aunque siga en la caja." : ""}`)) return;
       const r = await api("delete_adelanto", { id: a.id });
       if (!r || !r.ok) { toast("NO se borró: " + ((r && (r.detalle || r.error)) || "sin respuesta del servidor"), true); return; }
       await cargar(); render();
@@ -7687,26 +7706,43 @@
   }
 
   /* ============================================================
-     ADELANTOS DE LA CAJA (ERP) — se traen con un botón, se ven y recién
-     ahí se importan. Cada uno va al empleado con el mismo
-     nombre (sin mayúsculas, tildes ni espacios de más) y al mes o semana de
-     su día, con las mismas reglas que una carga a mano. Los ya importados no
-     se repiten (el servidor guarda el id de la caja); los anulados en la
-     caja que ya habían entrado se borran.
+     ADELANTOS DE LA CAJA (ERP). Desde el 10/12/2026 ENTRAN SOLOS: el
+     servidor trae los que tienen el empleado elegido en la caja (a su
+     ficha) cada vez que se abre Sueldos o «Dónde está mi plata», y borra
+     los que se anulan en la caja (src/sueldos/adelantos_caja.ts). Van al
+     mes o semana de su día con las mismas reglas que una carga a mano
+     (destinoAdelantoCaja, la misma cuenta acá y en el servidor). Los que
+     no pueden entrar quedan avisados arriba (adelCajaPendHTML).
+     El botón «Adelantos de la caja» muestra los de un mes y deja importar
+     a mano los viejos, sin empleado elegido: van al del mismo nombre (sin
+     mayúsculas, tildes ni espacios de más).
      ============================================================ */
   let erpForm = null;
   const nomNorm = (s) => sinTildes(String(s || "").trim().replace(/\s+/g, " "));
+  // A dónde va un adelanto de la caja de esta persona dado su día: { ok, motivo, d, f }
+  function destinoAdelantoCaja(emp, dia) {
+    const f = { fecha: dia, ...mesDeFecha(dia) };
+    const lun = new Date(lunesDeAdelanto(dia) + "T00:00:00"), sem = tipoEn(emp, dia) === "semanal";
+    if (!puedeAdelanto(emp, sem ? lun.getFullYear() : f.anio, sem ? lun.getMonth() : f.mes)) return { ok: false, f, motivo: "no recibe adelantos (todo en blanco o libre)" };
+    const d = destinoAdelanto(emp, f);
+    return { ok: d.ok, f, d, motivo: d.ok ? "" : d.motivo };
+  }
   function clasificarErp(a) {
     if (a.anulado) return { estado: a.importadoId ? "anular" : "anulado" };
     if (a.importadoId) return { estado: "ya" };
     const cand = empleados.filter(e => nomNorm(e.nombre) === nomNorm(a.nombre));
     if (!cand.length) return { estado: "sin", motivo: `no hay ningún empleado que se llame «${a.nombre}»` };
     if (cand.length > 1) return { estado: "sin", motivo: `hay ${cand.length} empleados que se llaman «${a.nombre}»` };
-    const emp = cand[0], f = { fecha: a.dia, ...mesDeFecha(a.dia) };
-    const lun = new Date(lunesDeAdelanto(a.dia) + "T00:00:00"), sem = tipoEn(emp, a.dia) === "semanal";
-    if (!puedeAdelanto(emp, sem ? lun.getFullYear() : f.anio, sem ? lun.getMonth() : f.mes)) return { estado: "sin", emp, motivo: "no recibe adelantos (todo en blanco o libre)" };
-    const d = destinoAdelanto(emp, f);
-    return d.ok ? { estado: "nuevo", emp, d, f } : { estado: "sin", emp, d, motivo: d.motivo };
+    const emp = cand[0], x = destinoAdelantoCaja(emp, a.dia);
+    return x.ok ? { estado: "nuevo", emp, d: x.d, f: x.f } : { estado: "sin", emp, d: x.d, motivo: x.motivo };
+  }
+  /* Los adelantos de la caja que no pudieron entrar solos: no se descuentan
+     de nada hasta que se arregle (la caja o la ficha). */
+  function adelCajaPendHTML() {
+    if (!adelCajaPend.length) return "";
+    const n = adelCajaPend.length, tot = r2(adelCajaPend.reduce((t, a) => t + a.monto, 0));
+    return `<div class="banner-warn"><b>${n} adelanto${n === 1 ? "" : "s"} de la caja no entr${n === 1 ? "ó" : "aron"} a Sueldos</b> (${ars(tot)}): no se descuenta${n === 1 ? "" : "n"} de lo que cobran hasta que se arregle.
+      ${adelCajaPend.map(a => `<div>· <b>${esc(a.nombre)}</b> ${fechaDMA(a.dia)} ${ars(a.monto)}${a.lugar ? ` (${esc(a.lugar)})` : ""}: ${esc(a.motivo)}</div>`).join("")}</div>`;
   }
   function abrirErpAdelantos() {
     erpForm = { anio: HOY.getFullYear(), mes: HOY.getMonth(), datos: null, error: "", detalle: "", cargando: true, clave: false };
@@ -7731,9 +7767,9 @@
       ? `<div class="erp-clave"><label>Clave del ERP <small class="mut">(solo la ve el servidor; no se vuelve a mostrar)</small></label>
           <div><input type="password" id="erp_clave" autocomplete="off" placeholder="Pegá la clave"><button class="btn-primary" id="erp_claveOk">Guardar clave</button></div></div>` : "";
     card.innerHTML = `<h4>Adelantos de la caja (ERP)</h4>
-      <p class="hist-ayuda" style="margin:0 0 12px">Se traen los adelantos cargados en la caja. Cada uno va a la ficha del <b>empleado que se eligió en la caja</b>; los de antes, sin empleado elegido, al <b>de su mismo nombre</b>
-        (sin importar mayúsculas ni tildes) y al mes o semana de <b>su día</b>, igual que uno cargado a mano. <b>Nada se guarda hasta que tocás Importar</b>,
-        y los que ya entraron no se repiten.</p>
+      <p class="hist-ayuda" style="margin:0 0 12px">Los adelantos cargados en la caja de este mes. Los que tienen el <b>empleado elegido en la caja</b> entran solos a su ficha, al mes o semana de <b>su día</b>,
+        igual que uno cargado a mano; si no pueden entrar, acá dice por qué. Los viejos, <b>sin empleado elegido</b>, van al <b>de su mismo nombre</b> (sin importar mayúsculas ni tildes)
+        recién cuando tocás Importar. Los que ya entraron no se repiten.</p>
       <div class="adel-filtro">
         <span class="adel-mesnav">
           <button type="button" class="adel-rango" data-erpmes="-1" title="Mes anterior">‹</button>
@@ -7788,7 +7824,7 @@
     let n = 0;
     if (nuevos.length) {
       const items = nuevos.map(x => ({ empId: x.emp.id, fecha: x.dia, monto: x.importe, extId: x.extId,
-        nota: `Caja${x.lugar ? " " + x.lugar : ""}${x.cargadoPor ? " · cargó " + x.cargadoPor : ""}`,
+        nota: `${/^caja/i.test(x.lugar || "") ? x.lugar : "Caja" + (x.lugar ? " " + x.lugar : "")}${x.cargadoPor ? " · cargó " + x.cargadoPor : ""}`,
         ...(x.d.semanal ? { lunes: x.d.lunesISO } : { anio: x.f.anio, mes: x.f.mes }) }));
       const r = await api("save_adelantos", { items, idem: claveIdem("erp", items) });
       if (!r || !r.ok) { toast("NO se importó ninguno: " + ((r && (r.detalle || r.error)) || "sin respuesta del servidor"), true); return; }

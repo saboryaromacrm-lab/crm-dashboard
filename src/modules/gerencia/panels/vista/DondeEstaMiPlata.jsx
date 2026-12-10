@@ -196,6 +196,12 @@ function Deudas({ debes, teDeben }) {
             detalle={`Sin el recibo o el sueldo cargado en Sueldos, no se sabe cuánto se les debe: ${debes.sueldos.sinLiquidar.map((x) => `${x.nombre} (${new Date(`${x.mes}-02`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })})`).join(', ')}. No están en el total.`}
           />
         )}
+        {debes.sueldos?.adelantosSinEntrar?.length > 0 && (
+          <Fila
+            texto="Adelantos de la caja que no entraron a Sueldos" importe={pesos(debes.sueldos.adelantosSinEntrar.reduce((t, a) => t + a.monto, 0))} sangria tono="warn"
+            detalle={`No están descontados de lo que se les debe (el total sale de más): ${debes.sueldos.adelantosSinEntrar.map((a) => `${a.nombre} ${pesos(a.monto)} (${a.motivo})`).join(' · ')}. Se ven en Sueldos › Adelantos.`}
+          />
+        )}
         {debes.echeqsTerceros.total > 0 && <Fila texto="Echeqs a terceros por debitar" importe={pesos(debes.echeqsTerceros.total)} detalle={`${debes.echeqsTerceros.cantidad} echeq${debes.echeqsTerceros.cantidad === 1 ? '' : 's'} a alguien que no es proveedor`} />}
         <Fila texto="Total que debés" importe={pesos(debes.proveedores + debes.gastosSinVitrina + debes.echeqsTerceros.total + (debes.sueldos?.total ?? 0))} fuerte />
         <Fila texto="Te deben los clientes" importe={pesos(teDeben.clientes)} detalle="ventas en cuenta corriente sin cobrar" fuerte />

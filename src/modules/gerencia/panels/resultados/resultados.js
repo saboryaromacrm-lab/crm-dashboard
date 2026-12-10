@@ -200,7 +200,7 @@ export function nombreDescuento(clave) {
 export function renglones(columnas, rubros = [], abiertos = new Set(), { empleados = [], sucursales = [], fichas = {} } = {}) {
   const empresa = columnas.some((c) => c.ganancias != null);
   const nombreRubro = (id) => rubros.find((r) => String(r.id) === String(id))?.nombre ?? `Rubro ${id}`;
-  /* Sueldos se abren por persona de Sueldos (`s<id>`, desde diciembre 2026), por empleado de la planilla (`e<id>`)
+  /* Sueldos se abren por persona de Sueldos (`s<id>`, desde octubre 2026), por empleado de la planilla (`e<id>`)
      o, sin planilla, por rubro de Gastos (`r<id>`) (4/11/2026). */
   const empleado = (id) => empleados.find((e) => `e${e.id}` === id);
   const nombreDe = (grupo, id) => {

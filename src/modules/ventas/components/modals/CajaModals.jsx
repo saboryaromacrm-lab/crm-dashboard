@@ -352,7 +352,7 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
       if (!concepto) { toast('Elegí el concepto.', 'err'); return false; }
       if (esAdelanto && !personalId) { toast('Elegí a qué empleado se le dio el adelanto.', 'err'); return false; }
       if (esSueldo && !personalId) { toast('Elegí a qué empleado se le pagó el sueldo.', 'err'); return false; }
-      if (esSueldo && !sueldoMes) { toast('Elegí de qué mes es el sueldo.', 'err'); return false; }
+      if (esSueldo && !sueldoMes) { toast('Elegí qué se paga: el sueldo de qué mes o el aguinaldo.', 'err'); return false; }
     }
     return true;
   };
@@ -595,7 +595,7 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
       )}
       {esSueldo && (
         <div className={s.field}>
-          <label htmlFor="mes-sueldo">Sueldo de <span className={s.req}>*</span></label>
+          <label htmlFor="mes-sueldo">Qué se paga <span className={s.req}>*</span></label>
           <MesSueldo value={sueldoMes} onChange={setSueldoMes} />
         </div>
       )}
@@ -1804,7 +1804,7 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
       if (!concepto) { setError('Elegí el concepto.'); return false; }
       if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
       if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
-      if (esSueldo && !sueldoMes) { setError('Elegí de qué mes es el sueldo.'); return false; }
+      if (esSueldo && !sueldoMes) { setError('Elegí qué se paga: el sueldo de qué mes o el aguinaldo.'); return false; }
       if (motivo.trim().length < 5) { setError('Escribí la descripción: qué fue y quién avisó.'); return false; }
       return true;
     },
@@ -1854,7 +1854,7 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
       )}
       {esSueldo && (
         <div className={s.field}>
-          <label htmlFor="mes-sueldo-posterior">Sueldo de <span className={s.req}>*</span></label>
+          <label htmlFor="mes-sueldo-posterior">Qué se paga <span className={s.req}>*</span></label>
           <MesSueldo id="mes-sueldo-posterior" value={sueldoMes} onChange={setSueldoMes} />
         </div>
       )}

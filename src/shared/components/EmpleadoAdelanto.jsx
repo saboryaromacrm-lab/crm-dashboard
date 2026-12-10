@@ -39,19 +39,48 @@ export function EmpleadoAdelanto({ value, onChange, id = 'empleado-adelanto', su
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 /**
- * ¿DE QUÉ MES ES EL SUELDO? (9/12/2026, pedido del dueño): va con el empleado en
- * todo egreso con concepto de pago de sueldo (el concepto trae `esSueldo`).
- * Sueldos › A pagar lo cuenta como pagado. Los últimos 6 meses hasta el actual;
- * `value` 'AAAA-MM' ('' = sin elegir).
+ * ¿QUÉ SE PAGA? (9/12/2026, pedido del dueño): va con el empleado en todo egreso con concepto de pago de sueldo (el
+ * concepto trae `esSueldo`). Sueldos lo cuenta como pagado: el sueldo de un mes ('AAAA-MM', en A pagar) o, desde el
+ * 10/12/2026, el aguinaldo de un semestre ('AAAA-A1' / 'AAAA-A2', en 🎁 Aguinaldo como pagado en mano).
+ * El MES ANTERIOR va primero (auditoría del 10/12/2026): el sueldo se paga a principio del mes siguiente y, con el mes
+ * en curso arriba, el de diciembre pagado en enero quedaba como «Falta pagar». El mes en curso sigue (el que se va a
+ * mitad de mes cobra ese), pero avisado. Aguinaldos: los dos últimos semestres cuyo mes de pago (junio o diciembre)
+ * ya llegó. `value` '' = sin elegir.
  */
 export function MesSueldo({ value, onChange, id = 'mes-sueldo' }) {
   const hoy = new Date();
-  const meses = Array.from({ length: 6 }, (_, i) => new Date(hoy.getFullYear(), hoy.getMonth() - i, 1))
-    .map((d) => ({ v: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, t: `${MESES[d.getMonth()]} ${d.getFullYear()}` }));
+  const mes = (d) => ({ v: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, t: `${MESES[d.getMonth()]} ${d.getFullYear()}` });
+  const enCurso = mes(hoy);
+  const anterior = mes(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+  const meses = [1, 0, 2, 3, 4, 5].map((i) => mes(new Date(hoy.getFullYear(), hoy.getMonth() - i, 1)));
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Elegí el mes que se paga</option>
-      {meses.map((m) => <option key={m.v} value={m.v}>{m.t}</option>)}
-    </select>
+    <>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Elegí qué se paga</option>
+        <optgroup label="Sueldo de">
+          {meses.map((m) => <option key={m.v} value={m.v}>{m.t}{m.v === enCurso.v ? ' (el mes en curso)' : ''}</option>)}
+        </optgroup>
+        <optgroup label="Aguinaldo">
+          {aguinaldosAPagar(hoy).map((a) => <option key={a.v} value={a.v}>{a.t}</option>)}
+        </optgroup>
+      </select>
+      {value === enCurso.v && (
+        <div style={{ fontSize: 12.5, marginTop: 4, color: 'var(--crm-color-warning, #a15c07)' }}>
+          Es el sueldo del mes en curso. Si es el de {anterior.t}, elegí {anterior.t}: si no, Sueldos lo sigue mostrando sin pagar.
+        </div>
+      )}
+    </>
   );
+}
+
+/** Los dos últimos semestres cuyo mes de pago ya llegó: el 1º se paga en junio y el 2º en diciembre. */
+export function aguinaldosAPagar(hoy = new Date()) {
+  const out = [];
+  let anio = hoy.getFullYear(), sem = hoy.getMonth() >= 11 ? 2 : hoy.getMonth() >= 5 ? 1 : 0;
+  if (!sem) { anio -= 1; sem = 2; }
+  for (let i = 0; i < 2; i++) {
+    out.push({ v: `${anio}-A${sem}`, t: `Aguinaldo ${sem === 1 ? '1º' : '2º'} semestre ${anio}` });
+    if (sem === 2) sem = 1; else { sem = 2; anio -= 1; }
+  }
+  return out;
 }
