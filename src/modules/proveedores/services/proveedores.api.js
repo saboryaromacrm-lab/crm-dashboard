@@ -122,6 +122,8 @@ export const provApi = {
    * anula; imputar de más y desimputar siguen viviendo en el DOCUMENTO.
    */
   crearPago: (data) => httpClient.post('/pagos-proveedor', data),
+  /** El mismo pago, más el egreso de la caja central del Cash Flow (11/12/2026). */
+  crearPagoDesdeCajaCentral: (data) => httpClient.post('/cashflow/pagos', data),
   /** Los pagos con filtros (`cambio: true` = efectivo por transferencia, 0175). */
   pagos: (filtros) => httpClient.get(`/pagos-proveedor${qs(filtros)}`),
   anularPago: (id, motivo) => httpClient.post(`/pagos-proveedor/${id}/anular`, { motivo }),

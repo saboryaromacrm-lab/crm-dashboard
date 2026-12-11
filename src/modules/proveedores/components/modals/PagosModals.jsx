@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { useProveedores } from '../../context/ProveedoresContext.jsx';
+import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import { useResource } from '../../hooks/useResource.js';
 import { provApi, MEDIOS_PAGO_REAL } from '../../services/proveedores.api.js';
 import {
@@ -72,6 +73,13 @@ const CAMBIO = 'cambio';
  * cuenta (nacen dos pagos en el mismo acto, el propio y «Lo pagó Coffit»; con
  * su importe y los datos para pasárselos) o Sabor y Aroma (Coffit se la debe
  * en su cuenta corriente, como siempre).
+ *
+ * ¿SALE DE LA CAJA CENTRAL? (11/12/2026, pedido del dueño: «asiento el pago
+ * desde acá y me olvido de darle salida en el Cash Flow»). En efectivo, depósito
+ * o efectivo por transferencia, quien ve el Cash Flow tiene que contestar si la
+ * plata sale de la caja central. Con «Sí» el pago va por el Cash Flow
+ * (`/cashflow/pagos`): es el mismo pago —fletes, parte de Coffit, aviso de
+ * repetido— y además queda el egreso en el libro, en una sola transacción.
  */
 export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], preseleccion = [], saldo = null, onChange }) {
   const { ctx, proveedores, act, closeModal, openModal, toast } = useProveedores();
@@ -94,6 +102,9 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const [quienCoffit, setQuienCoffit] = useState('');
   /* De qué cuenta DE COFFIT sale lo que paga Coffit (0256): las de Sabor y Aroma no se ofrecen ahí. */
   const [cuentaCoffitId, setCuentaCoffitId] = useState('');
+  /* ¿La plata sale de la caja central (Cash Flow)? '' (sin contestar), 'si' o 'no'. */
+  const [cajaCentral, setCajaCentral] = useState('');
+  const { can } = usePermissions();
   const esCambio = modo === 'simple' && medio === CAMBIO;
   const conEcheq = modo === 'echeq';
   /* La ficha completa (CUIT, correo, días de pago) para hacer el echeq en el home banking. */
@@ -234,10 +245,14 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   });
 
   const soloFletes = elegidos.length > 0 && importe <= EPS && repartoFletes.lineas.length > 0;
+  /* Solo se pregunta a quien maneja el Cash Flow, y con un solo medio de efectivo o depósito. */
+  const preguntaCentral = can('gerencia.cashflow') && !conEcheq && !todoCoffit && !soloFletes
+    && modo === 'simple' && (medio === 'efectivo' || medio === 'deposito' || esCambio);
+  const desdeCentral = preguntaCentral && cajaCentral === 'si';
   /* Sale plata: segunda confirmación + candado del doble clic (27/9/2026). */
   const conf = useSegundaConfirmacion(JSON.stringify([
     Object.keys(tildados).filter((k) => tildados[k]), Object.keys(fletesTildados).filter((k) => fletesTildados[k]),
-    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, desdeCaja, cambioPor, quienCoffit, cuentaCoffitId,
+    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, desdeCaja, cambioPor, quienCoffit, cuentaCoffitId, cajaCentral,
   ]));
   const validar = () => {
     if (mezcla || fleteExcedido) return pagarDirecto(false, true);
@@ -256,6 +271,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     }
     if (todoCoffit) return true;
     if (esCambio && !cambioPor.trim()) { toast('Escribí quién hizo la transferencia (a quién le diste el efectivo).', 'err'); return false; }
+    if (preguntaCentral && !cajaCentral) { toast('Contestá si la plata sale de la caja central (Cash Flow).', 'err'); return false; }
     if (modo !== 'simple') {
       if (!formas.some((x) => Number(x.importe) > 0)) { toast('Cargá al menos una parte del pago.', 'err'); return false; }
       if (Math.abs(sumaFormas - importe) > EPS) {
@@ -364,8 +380,26 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         medio: x.medio, importe: r2(x.importe), fecha: x.fecha || undefined, ...cuentaDelPago(x.cuentaId),
       }));
     }
-    if (usaEfectivo && hayTurno && desdeCaja) body.cajaSesionId = caja.id;
+    if (usaEfectivo && hayTurno && desdeCaja && !desdeCentral) body.cajaSesionId = caja.id;
     if (confirmarDuplicado) body.confirmarDuplicado = true;
+
+    if (desdeCentral) {
+      /* Por el Cash Flow: el mismo pago y el egreso de la caja central, juntos. */
+      const res = await act(
+        provApi.crearPagoDesdeCajaCentral({
+          proveedorId: body.proveedorId, destino: body.destino, importe: body.importe, fecha: body.fecha,
+          medio: body.medio, cambioPor: body.cambioPor, referencia: body.referencia,
+          detalle: body.concepto.slice(0, 300),
+          imputaciones: body.imputaciones, fletes: body.fletes,
+          parteCoffit: body.parteCoffit, cuentaCoffitId: body.cuentaCoffitId, cuentaCoffitAMano: body.cuentaCoffitAMano,
+          controlarDuplicado: true, confirmarDuplicado: body.confirmarDuplicado, confirmado: true,
+        }),
+        `Pago registrado${elegidos.length ? ` y aplicado a ${elegidos.length} documento(s)` : ' a cuenta'}. Salió de la caja central: ya figura como egreso en el Cash Flow.`,
+        { alConflicto: conf.alConflicto },
+      );
+      if (res) onChange?.();
+      return;
+    }
 
     const res = await act(
       provApi.crearPago(body),
@@ -422,12 +456,13 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
             {esCambio ? <> por transferencia que hace <strong>{cambioPor.trim() || '—'}</strong> a cambio de tu efectivo</>
               : modo === 'simple' ? <> por {medio === 'pago_coffit' ? <strong>Coffit, con su plata</strong> : medio}{medio === 'transferencia' && nombreCuenta ? <> desde <strong>{nombreCuenta}</strong></> : null}</>
                 : <> en {formas.filter((x) => Number(x.importe) > 0).length} partes</>}
-            {usaEfectivo && hayTurno && desdeCaja ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
+            {desdeCentral ? <> (sale de la <strong>caja central</strong>: queda el egreso en el Cash Flow)</>
+              : usaEfectivo && hayTurno && desdeCaja ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
             {pagaCoffit ? <>, y Coffit le paga <strong>{money(sumaCoffit)}</strong> desde {nombreCuentaCoffit ? <strong>{nombreCuentaCoffit}</strong> : 'su cuenta'} («Lo pagó Coffit»)</> : null}
             {elegidos.length
               ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</>
               : <>, a cuenta.</>}
-            {usaEfectivo && !(hayTurno && desdeCaja) ? <> <strong>Ojo: es efectivo pero NO sale de ningún turno de caja</strong>, así que no va a figurar en ningún arqueo.</> : null}
+            {usaEfectivo && !desdeCentral && !(hayTurno && desdeCaja) ? <> <strong>Ojo: es efectivo pero NO sale de ningún turno de caja</strong>{preguntaCentral ? ' ni de la caja central' : ''}, así que no va a figurar en ningún arqueo.</> : null}
           </>}
       </AvisoSegundaConfirmacion>
       <div className={s['section-title']}>¿Qué se le paga?</div>
@@ -730,7 +765,30 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         </div>
       )}
 
-      {usaEfectivo && (
+      {preguntaCentral && (
+        <div className={s.field}>
+          <label>¿Sale de la caja central (Cash Flow)? <span className={s.req}>*</span></label>
+          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input type="radio" name="caja-central" checked={cajaCentral === 'si'} onChange={() => setCajaCentral('si')} />
+              Sí, sale de la caja central
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input type="radio" name="caja-central" checked={cajaCentral === 'no'} onChange={() => setCajaCentral('no')} />
+              No
+            </label>
+          </div>
+          <div className={s.hint} style={{ margin: '6px 0 0' }}>
+            {cajaCentral === 'si'
+              ? <>Queda el egreso en el Cash Flow con este pago{medio === 'deposito' ? ' (el depósito es efectivo que se lleva al banco)' : ''}: no hay que darle salida aparte.</>
+              : cajaCentral === 'no'
+                ? <>No se toca el Cash Flow{usaEfectivo && hayTurno ? ': si es efectivo del local, tildá abajo el turno' : ''}. Si ya le diste salida allá, está bien así.</>
+                : <>Si la plata sale de tu caja, con «Sí» queda descontada del Cash Flow y no te olvidás de darle salida.</>}
+          </div>
+        </div>
+      )}
+
+      {usaEfectivo && !desdeCentral && (
         <div className={s.field}>
           <label>Caja</label>
           {hayTurno ? (
