@@ -373,7 +373,10 @@ function Sobres({ f, setF, version, abrir, pendientes: nPend }) {
  * Movimientos
  * ==================================================================== */
 function Movimientos({ f, setF, version, abrir }) {
-  const qs = `${f.tipo ? `tipo=${f.tipo}&` : ''}${f.desde ? `desde=${f.desde}&` : ''}${f.hasta ? `hasta=${f.hasta}&` : ''}${f.anulados ? 'anulados=1&' : ''}${f.porCaja ? 'fechaDe=caja&' : ''}${f.cambio ? 'cambio=1&' : ''}`;
+  /* Por sucursal (11/12/2026): elegida una, quedan sus sobres (lo único del Cash Flow que es de un local). */
+  const { data: sucursales } = useResource('cfm:sucursales', () => httpClient.get('/sucursales'));
+  const nombreSucursal = (sucursales ?? []).find((x) => String(x.id) === String(f.sucursalId))?.nombre ?? '';
+  const qs = `${f.tipo ? `tipo=${f.tipo}&` : ''}${f.desde ? `desde=${f.desde}&` : ''}${f.hasta ? `hasta=${f.hasta}&` : ''}${f.anulados ? 'anulados=1&' : ''}${f.porCaja ? 'fechaDe=caja&' : ''}${f.cambio ? 'cambio=1&' : ''}${f.sucursalId ? `sucursalId=${f.sucursalId}&` : ''}`;
   const { data, loading, error } = useResource(`cfm:mov:${qs}:${version}`, () => httpClient.get(`/cashflow/movimientos?${qs}`));
   const filas = useMemo(() => data ?? [], [data]);
   const vivos = filas.filter((m) => !m.anuladoEn);
@@ -391,7 +394,7 @@ function Movimientos({ f, setF, version, abrir }) {
     }
     return g;
   }, [filas, f.porCaja]);
-  const filtrando = !!(f.desde || f.hasta || f.anulados || f.porCaja || f.cambio);
+  const filtrando = !!(f.desde || f.hasta || f.anulados || f.porCaja || f.cambio || f.sucursalId);
   return (
     <>
       <div className={c.seg} role="group" aria-label="Tipo de movimiento">
@@ -406,7 +409,16 @@ function Movimientos({ f, setF, version, abrir }) {
         <button type="button" className={c.chip} aria-pressed={!!f.anulados} onClick={() => setF({ ...f, anulados: !f.anulados })}>Ver anulados</button>
         <button type="button" className={c.chip} aria-pressed={!!f.porCaja} onClick={() => setF({ ...f, porCaja: !f.porCaja })}>Sobres por fecha de caja</button>
         <button type="button" className={c.chip} aria-pressed={!!f.cambio} onClick={() => setF({ ...f, cambio: !f.cambio })}>Efectivo por transferencia</button>
-        {filtrando && <button type="button" className={c.chip} onClick={() => setF({ ...f, desde: '', hasta: '', anulados: false, porCaja: false, cambio: false, verFiltros: false })}>Quitar filtros</button>}
+        {filtrando && <button type="button" className={c.chip} onClick={() => setF({ ...f, desde: '', hasta: '', anulados: false, porCaja: false, cambio: false, sucursalId: '', verFiltros: false })}>Quitar filtros</button>}
+      </div>
+      <div className={c.campos}>
+        <label className={c.campo}>
+          <span>Local</span>
+          <select value={f.sucursalId ?? ''} onChange={(e) => setF({ ...f, sucursalId: e.target.value })}>
+            <option value="">Todos</option>
+            {(sucursales ?? []).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>
+        </label>
       </div>
       {f.verFiltros && (
         <div className={c.campos}>
@@ -420,6 +432,7 @@ function Movimientos({ f, setF, version, abrir }) {
         <div><span>Neto</span><strong>{moneyCorto(ingresos - egresos)}</strong></div>
       </div>
       {f.porCaja && <Aviso>Sobres agrupados por el <strong>cierre de la caja del local</strong>, no por el día en que los controlaste.</Aviso>}
+      {f.sucursalId && <Aviso>Solo los <strong>sobres</strong> de {nombreSucursal}: los egresos, los gastos y los demás movimientos del Cash Flow no son de un local.</Aviso>}
       {filas.length >= 500 && <Aviso>Se muestran los últimos 500: elegí fechas para ver los anteriores.</Aviso>}
       {error && <Aviso tono="error">{error}</Aviso>}
       {loading && !data ? <div className={cx(c.card, c.vacio)}>Cargando…</div> : !filas.length ? (
@@ -1004,7 +1017,7 @@ export function CashFlowMovil() {
 
   /* Los filtros de cada pestaña viven acá: ir y volver no los pierde. */
   const [fSobres, setFSobres] = useState({ estado: 'pendientes', sucursalId: '', desde: '', hasta: '', verFechas: false });
-  const [fMov, setFMov] = useState({ tipo: '', desde: '', hasta: '', anulados: false, porCaja: false, cambio: false, verFiltros: false });
+  const [fMov, setFMov] = useState({ tipo: '', desde: '', hasta: '', anulados: false, porCaja: false, cambio: false, sucursalId: '', verFiltros: false });
   const [fRep, setFRep] = useState(() => ({ k: 'mes', desde: primerDiaMes(), hasta: hoy(), ...FILTROS_REPORTE_VACIOS }));
   /* Reportes tiene dos vistas: los reportes de siempre y la conciliación de efectivo (4/11/2026). */
   const [vistaRep, setVistaRep] = useState('reportes');

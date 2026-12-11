@@ -1155,6 +1155,14 @@ function Movimientos({ version, bump, avisar, conceptos, saldo }) {
    * = todo lo de ese origen. Con «Solo ingresos/egresos» muestra solo los suyos.
    */
   const [que, setQue] = useState('');
+  /*
+   * POR SUCURSAL (11/12/2026, pedido del dueño). Lo único del Cash Flow que es
+   * de un local es el sobre: elegida una sucursal quedan sus sobres, y el resto
+   * (egresos, gastos, pagos, conteos) sale de la lista porque no es de nadie.
+   */
+  const [sucursalId, setSucursalId] = useState('');
+  const { data: sucursales } = useResource('cashflow:sucursales', () => httpClient.get('/sucursales'));
+  const nombreSucursal = (sucursales ?? []).find((x) => String(x.id) === sucursalId)?.nombre ?? '';
   const [modal, setModal] = useState(null);
   const conceptoTipo = (v) => conceptos.find((c) => `c:${c.id}` === v)?.tipo;
   const cambiarTipo = (t) => {
@@ -1163,7 +1171,7 @@ function Movimientos({ version, bump, avisar, conceptos, saldo }) {
     if (t && tq && tq !== t) setQue('');
   };
   const qsQue = que.startsWith('c:') ? `conceptoId=${que.slice(2)}&` : que.startsWith('o:') ? `origen=${que.slice(2)}&` : '';
-  const qs = `${qsQue}${tipo ? `tipo=${tipo}&` : ''}${desde ? `desde=${desde}&` : ''}${hasta ? `hasta=${hasta}&` : ''}${anulados ? 'anulados=1&' : ''}${fechaDe === 'caja' ? 'fechaDe=caja&' : ''}${soloCambio ? 'cambio=1&' : ''}`;
+  const qs = `${qsQue}${tipo ? `tipo=${tipo}&` : ''}${desde ? `desde=${desde}&` : ''}${hasta ? `hasta=${hasta}&` : ''}${anulados ? 'anulados=1&' : ''}${fechaDe === 'caja' ? 'fechaDe=caja&' : ''}${soloCambio ? 'cambio=1&' : ''}${sucursalId ? `sucursalId=${sucursalId}&` : ''}`;
   const { data, loading, error } = useResource(`cashflow:mov:${qs}:${version}`, () => httpClient.get(`/cashflow/movimientos?${qs}`));
   const filas = data ?? [];
   const vivos = filas.filter((m) => !m.anuladoEn);
@@ -1189,6 +1197,10 @@ function Movimientos({ version, bump, avisar, conceptos, saldo }) {
             {ORIGENES_REPORTE.filter(([k]) => k !== 'concepto' && (!tipo || TIPO_DE_ORIGEN[k] === tipo || !TIPO_DE_ORIGEN[k])).map(([k, l]) => <option key={k} value={`o:${k}`}>{l}</option>)}
           </optgroup>
         </select>
+        <select className={s['select-inline']} value={sucursalId} onChange={(e) => setSucursalId(e.target.value)} aria-label="Sucursal">
+          <option value="">Todas las sucursales</option>
+          {(sucursales ?? []).map((x) => <option key={x.id} value={String(x.id)}>{x.nombre}</option>)}
+        </select>
         <select className={s['select-inline']} value={fechaDe} onChange={(e) => setFechaDe(e.target.value)} aria-label="Qué fecha">
           <option value="mov">Por fecha en que entró a tu caja</option>
           <option value="caja">Por fecha de la caja del local (sobres)</option>
@@ -1203,6 +1215,7 @@ function Movimientos({ version, bump, avisar, conceptos, saldo }) {
       </div>
       <div className={s.hint} style={{ margin: 0 }}>
         {fechaDe === 'caja' && <>Sobres por el <strong>cierre de la caja del local</strong> (no por el día en que los controlaste) · </>}
+        {sucursalId && <>Solo los <strong>sobres</strong> de {nombreSucursal}: los egresos, los gastos y los demás movimientos del Cash Flow no son de un local · </>}
         {vivos.length} movimiento{vivos.length === 1 ? '' : 's'} · ingresos {money(ingresos)} · egresos {money(egresos)} · neto {money(ingresos - egresos)}
         {filas.length >= 500 && ' · se muestran los últimos 500: acotá las fechas para ver más.'}
       </div>
