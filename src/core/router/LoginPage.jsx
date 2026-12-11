@@ -146,15 +146,24 @@ export function LoginPage() {
    * sucursal antes de entrar. Usuario, contraseña, Enter.
    */
   const noVaSucursal = usuario ? usuario.pideSucursal === false : false;
-  const sinSucursal = !noVaSucursal && !terminal && !sucursalId;
+  /*
+   * ENTRA DIRECTO (11/12/2026, pedido del dueño para él y para Ori): el rol
+   * libre con «Entra directo» —y el superadmin— no ve el cuadro ni el paso de
+   * confirmar. Viaja sin sucursal y el servidor lo para en la central; con
+   * equipo registrado, en la del equipo. Después la cambia desde el encabezado.
+   */
+  const entraDirecto = !noVaSucursal && (usuario ? usuario.eligeSucursal === false : false);
+  const sinCuadro = noVaSucursal || entraDirecto;
+  const sinSucursal = !sinCuadro && !terminal && !sucursalId;
   const sucursal = useMemo(
     () => {
       if (noVaSucursal) return { id: null, nombre: '' };
+      if (entraDirecto) return terminal ? terminal.sucursal : { id: null, nombre: '' };
       if (terminal) return terminal.sucursal;
       if (!sucursalId) return { id: null, nombre: 'Sin especificar' };
       return sucursales.find((s) => s.id === Number(sucursalId));
     },
-    [noVaSucursal, terminal, sucursales, sucursalId],
+    [noVaSucursal, entraDirecto, terminal, sucursales, sucursalId],
   );
 
   /*
@@ -181,7 +190,7 @@ export function LoginPage() {
     /* La sucursal vacía NO corta acá: sigue viaje sin sucursal y el servidor
      * decide (superadmin sí, el resto no). El corte del lado de la pantalla
      * mentiría para el único que puede entrar así. */
-    if (noVaSucursal) entrar();
+    if (sinCuadro) entrar();
     else setConfirmando(true);
   };
 
@@ -236,7 +245,7 @@ export function LoginPage() {
           {!confirmando ? (
             <>
               <Typography color="text.secondary" sx={{ mb: 3 }}>
-                {noVaSucursal ? 'Ingresá con tu usuario.' : 'Ingresá con tu usuario y elegí la sucursal donde vas a trabajar.'}
+                {sinCuadro ? 'Ingresá con tu usuario.' : 'Ingresá con tu usuario y elegí la sucursal donde vas a trabajar.'}
               </Typography>
               <form onSubmit={continuar}>
                 <Stack spacing={2}>
@@ -289,7 +298,7 @@ export function LoginPage() {
                     cambio queda registrado en vez de pasar en el aire.
                   */}
                   {/* Este puesto trabaja fuera de las sucursales: no hay nada que mostrar. */}
-                  {noVaSucursal ? null : terminal ? (
+                  {noVaSucursal || (entraDirecto && !terminal) ? null : terminal ? (
                     <Stack
                       direction="row" spacing={1.5} alignItems="center"
                       sx={{ p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}
@@ -321,7 +330,7 @@ export function LoginPage() {
                   )}
                   {error && <Alert severity="error">{error}</Alert>}
                   <Button type="submit" variant="contained" size="large" disabled={entrando}>
-                    {noVaSucursal ? (entrando ? 'Entrando…' : 'Entrar') : 'Continuar'}
+                    {sinCuadro ? (entrando ? 'Entrando…' : 'Entrar') : 'Continuar'}
                   </Button>
                 </Stack>
               </form>

@@ -13,7 +13,7 @@
  * Dentro de esa pantalla `useModalModo().movil` es true y se ajustan para el
  * dedo (botones − / + en los billetes, facturas en tarjetas).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tabs, Tab } from '@mui/material';
 import { httpClient } from '@core/services/httpClient.js';
 import { useResource } from '@modules/ventas/hooks/useResource.js';
@@ -82,7 +82,7 @@ export function Arranque({ caja, onHecho, avisar, onCancelar }) {
         El Cash Flow arranca el <strong><Fecha v={fecha} corta /></strong> con <strong>{money(importe || 0)}</strong> en mano.
         {caja ? ' Esto reemplaza el arranque anterior.' : ''}
       </AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
       <div style={{ display: 'flex', gap: 8 }}>
         <Btn variant="btn-primary" onClick={guardar}>{textoBoton(sc, caja ? 'Cambiar el arranque' : 'Arrancar', 'Sí, confirmar')}</Btn>
         {onCancelar && <Btn onClick={onCancelar}>Cancelar</Btn>}
@@ -388,7 +388,7 @@ export function SobreModal({ sobre, onCerrar, onHecho, avisar }) {
       ]}>
         <Aviso tono="info">Abrí el sobre y contá billete por billete. Lo que dice el sobre lo ves <strong>después</strong> de contar: así el control es a ciegas. Si no hace falta contarlo, «Está todo».</Aviso>
         <ContadorBilletes c={c} />
-        {error && <Aviso tono="warn">{error}</Aviso>}
+        <ErrorALaVista error={error} />
       </ModalShell>
     );
   }
@@ -408,7 +408,7 @@ export function SobreModal({ sobre, onCerrar, onHecho, avisar }) {
           Entra a tu caja <strong>{money(sobre.enviado)}</strong> del sobre de <strong>{sobre.sucursal}</strong> sin contarlo
           {tilde.marcar ? <> y la caja va a <strong>Cajas a controlar</strong></> : ''}.
         </AvisoSegundaConfirmacion>
-        {error && <Aviso tono="warn">{error}</Aviso>}
+        <ErrorALaVista error={error} />
       </ModalShell>
     );
   }
@@ -435,7 +435,7 @@ export function SobreModal({ sobre, onCerrar, onHecho, avisar }) {
         {hayDif ? <> con una diferencia de <Diferencia v={diferencia} /></> : ' sin diferencia'}
         {tilde.marcar ? <> y la caja va a <strong>Cajas a controlar</strong></> : ''}.
       </AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
     </ModalShell>
   );
 }
@@ -489,7 +489,7 @@ export function AnularModal({ titulo, texto, ruta, onCerrar, onHecho, avisar, ex
       <div className={s.desc}>{texto} Queda registrado quién lo anuló, cuándo y por qué; no se borra.</div>
       <Campo label="Motivo *"><textarea rows={2} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={placeholder} autoFocus /></Campo>
       <AvisoSegundaConfirmacion {...sc}>{aviso}</AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
     </ModalShell>
   );
 }
@@ -527,7 +527,7 @@ function Sobres({ version, bump, avisar }) {
         <span className={s.hint} style={{ margin: '0 0 0 auto' }}>{filas.length} sobre{filas.length === 1 ? '' : 's'} · {money(total)}</span>
       </div>
       {filas.length >= TOPE_SOBRES && <Aviso tono="warn">Se muestran los {TOPE_SOBRES} más recientes: elegí un local o acotá las fechas para ver el resto.</Aviso>}
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
       {loading && !data ? <Cargando /> : (
         <Table
           cols={[
@@ -700,6 +700,21 @@ function Disponible({ saldo, importe, fecha }) {
  * uno, el paso siguiente es el pago con este importe, ya con ese proveedor y
  * sus gastos para tildar: queda pagado en Gastos y en su cuenta.
  */
+/**
+ * EL ERROR DEL FORMULARIO, A LA VISTA (11/12/2026, caso Ori pagando a BEA). El
+ * aviso va al pie del formulario: en uno largo, o en el celular, quedaba abajo
+ * de todo y quien apretaba «Sí, confirmar» veía que «no hacía nada». Ahora la
+ * ventana baja sola hasta el mensaje cada vez que aparece o cambia.
+ */
+function ErrorALaVista({ error }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (error) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [error]);
+  if (!error) return null;
+  return <div ref={ref}><Aviso tono="warn">{error}</Aviso></div>;
+}
+
 export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avisar }) {
   /* Los del Cash Flow (0192: la misma lista sirve también a la caja de los locales). */
   const opciones = conceptos.filter((c) => c.tipo === tipo && c.activo && c.enCashflow !== false && (c.clase !== 'gasto' || c.gastoCategoriaId));
@@ -884,7 +899,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
         {esCambio && <> Se lo das a <strong>{cambioPor.trim()}</strong>, que transfiere a <strong>{cambioCuenta.trim()}</strong>.</>}
         {concepto?.clase === 'gasto' && <> Se carga también como <strong>gasto pagado</strong>{esCambio ? ' por transferencia' : ''} en Gastos ({concepto.gastoCategoria}).</>}
       </AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
     </ModalShell>
   );
 }
@@ -1090,7 +1105,7 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
       <AvisoSegundaConfirmacion {...sc}>
         {yaSalio ? 'El depósito de ' : 'Sale '}<strong>{money(total)}</strong> {yaSalio ? 'pasa a la cuenta de' : 'de tu caja para'} <strong>{prov?.nombre ?? '—'}</strong> ({MEDIO[medio]}{medio === 'cambio' && cambioPor.trim() ? `: le transfiere ${cambioPor.trim()}` : ''}), aplicado a {Object.keys(tildes).length} documento{Object.keys(tildes).length === 1 ? '' : 's'}{extra > 0.009 ? ` y ${money(extra)} a cuenta` : ''}.
       </AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
     </ModalShell>
   );
 }
@@ -1191,7 +1206,7 @@ function Movimientos({ version, bump, avisar, conceptos, saldo }) {
         {vivos.length} movimiento{vivos.length === 1 ? '' : 's'} · ingresos {money(ingresos)} · egresos {money(egresos)} · neto {money(ingresos - egresos)}
         {filas.length >= 500 && ' · se muestran los últimos 500: acotá las fechas para ver más.'}
       </div>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
       {loading && !data ? <Cargando /> : <TablaMovimientos filas={filas} onAnular={(m) => setModal({ tipo: 'anular', m })} onAplicar={(m) => setModal({ tipo: 'aplicar', m })} />}
       {modal?.tipo === 'aplicar' && (
         <PagoProveedorModal
@@ -1273,7 +1288,7 @@ function Conceptos({ conceptos, bump, avisar }) {
           )}
           <Btn variant="btn-primary" small onClick={crear}>Agregar</Btn>
         </div>
-        {error && <Aviso tono="warn">{error}</Aviso>}
+        <ErrorALaVista error={error} />
       </Bloque>
       {grupos.map(([t, titulo]) => (
         <Bloque key={t} titulo={titulo}>
@@ -1436,7 +1451,7 @@ export function ConteoModal({ saldo, enTransito, onCerrar, onHecho, avisar }) {
       <AvisoSegundaConfirmacion {...sc}>
         Se registra el conteo de <strong>{money(c.contado)}</strong>{quiereAjustar ? <> y el saldo se ajusta: <Diferencia v={diferencia} /></> : hayDif ? ' sin ajustar el saldo' : ''}.
       </AvisoSegundaConfirmacion>
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
     </ModalShell>
   );
 }
@@ -1526,7 +1541,7 @@ function Reportes({ version, conceptos }) {
         </div>
       </div>
       <FiltrosReporte f={f} setF={setF} conceptos={conceptos} sucursales={sucursales ?? []} />
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
       {loading && !d ? <Cargando /> : !d ? null : (
         <>
           {d.filtrado ? (
@@ -1641,7 +1656,7 @@ export function CashFlowPanel() {
           {' '}Hasta que cierren, el sobre no llega. (Este aviso también se ve arriba, en cualquier pantalla.)
         </Aviso>
       )}
-      {error && <Aviso tono="warn">{error}</Aviso>}
+      <ErrorALaVista error={error} />
       {loading && !d ? <Cargando /> : !d ? null : !d.caja ? (
         <Arranque avisar={avisar} onHecho={bump} />
       ) : (
