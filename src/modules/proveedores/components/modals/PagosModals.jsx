@@ -98,6 +98,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const [referencia, setReferencia] = useState('');
   const [cambioPor, setCambioPor] = useState('');
   const [desdeCaja, setDesdeCaja] = useState(true);
+  /* Con la pregunta de la caja central, el turno del local arranca SIN tildar:
+   * «No» suele ser «ya le di salida en el Cash Flow», y tildado de entrada lo
+   * descontaría también del cajón del local. */
+  const [turnoConPregunta, setTurnoConPregunta] = useState(false);
   /* Quién paga lo de Coffit de lo tildado: '' (sin elegir), 'coffit' (su parte; vos el resto), 'todo' (Coffit paga todo) o 'yo'. */
   const [quienCoffit, setQuienCoffit] = useState('');
   /* De qué cuenta DE COFFIT sale lo que paga Coffit (0256): las de Sabor y Aroma no se ofrecen ahí. */
@@ -249,10 +253,12 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const preguntaCentral = can('gerencia.cashflow') && !conEcheq && !todoCoffit && !soloFletes
     && modo === 'simple' && (medio === 'efectivo' || medio === 'deposito' || esCambio);
   const desdeCentral = preguntaCentral && cajaCentral === 'si';
+  const delTurno = preguntaCentral ? turnoConPregunta : desdeCaja;
+  const setDelTurno = preguntaCentral ? setTurnoConPregunta : setDesdeCaja;
   /* Sale plata: segunda confirmación + candado del doble clic (27/9/2026). */
   const conf = useSegundaConfirmacion(JSON.stringify([
     Object.keys(tildados).filter((k) => tildados[k]), Object.keys(fletesTildados).filter((k) => fletesTildados[k]),
-    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, desdeCaja, cambioPor, quienCoffit, cuentaCoffitId, cajaCentral,
+    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, delTurno, cambioPor, quienCoffit, cuentaCoffitId, cajaCentral,
   ]));
   const validar = () => {
     if (mezcla || fleteExcedido) return pagarDirecto(false, true);
@@ -380,7 +386,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         medio: x.medio, importe: r2(x.importe), fecha: x.fecha || undefined, ...cuentaDelPago(x.cuentaId),
       }));
     }
-    if (usaEfectivo && hayTurno && desdeCaja && !desdeCentral) body.cajaSesionId = caja.id;
+    if (usaEfectivo && hayTurno && delTurno && !desdeCentral) body.cajaSesionId = caja.id;
     if (confirmarDuplicado) body.confirmarDuplicado = true;
 
     if (desdeCentral) {
@@ -394,7 +400,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           parteCoffit: body.parteCoffit, cuentaCoffitId: body.cuentaCoffitId, cuentaCoffitAMano: body.cuentaCoffitAMano,
           controlarDuplicado: true, confirmarDuplicado: body.confirmarDuplicado, confirmado: true,
         }),
-        `Pago registrado${elegidos.length ? ` y aplicado a ${elegidos.length} documento(s)` : ' a cuenta'}. Salió de la caja central: ya figura como egreso en el Cash Flow.`,
+        `${pagaCoffit ? `Listo: tu pago de ${money(importe)} y el de Coffit por ${money(sumaCoffit)}` : 'Pago registrado'}${elegidos.length ? `, aplicado a ${elegidos.length} documento(s)` : ' a cuenta'}. ${pagaCoffit ? 'Lo tuyo salió' : 'Salió'} de la caja central: ya figura como egreso en el Cash Flow.`,
         { alConflicto: conf.alConflicto },
       );
       if (res) onChange?.();
@@ -457,12 +463,12 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
               : modo === 'simple' ? <> por {medio === 'pago_coffit' ? <strong>Coffit, con su plata</strong> : medio}{medio === 'transferencia' && nombreCuenta ? <> desde <strong>{nombreCuenta}</strong></> : null}</>
                 : <> en {formas.filter((x) => Number(x.importe) > 0).length} partes</>}
             {desdeCentral ? <> (sale de la <strong>caja central</strong>: queda el egreso en el Cash Flow)</>
-              : usaEfectivo && hayTurno && desdeCaja ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
+              : usaEfectivo && hayTurno && delTurno ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
             {pagaCoffit ? <>, y Coffit le paga <strong>{money(sumaCoffit)}</strong> desde {nombreCuentaCoffit ? <strong>{nombreCuentaCoffit}</strong> : 'su cuenta'} («Lo pagó Coffit»)</> : null}
             {elegidos.length
               ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</>
               : <>, a cuenta.</>}
-            {usaEfectivo && !desdeCentral && !(hayTurno && desdeCaja) ? <> <strong>Ojo: es efectivo pero NO sale de ningún turno de caja</strong>{preguntaCentral ? ' ni de la caja central' : ''}, así que no va a figurar en ningún arqueo.</> : null}
+            {usaEfectivo && !desdeCentral && !(hayTurno && delTurno) ? <> <strong>Ojo: es efectivo pero NO sale de ningún turno de caja</strong>{preguntaCentral ? ' ni de la caja central' : ''}, así que no va a figurar en ningún arqueo.</> : null}
           </>}
       </AvisoSegundaConfirmacion>
       <div className={s['section-title']}>¿Qué se le paga?</div>
@@ -794,7 +800,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           {hayTurno ? (
             <>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <input type="checkbox" checked={desdeCaja} onChange={(e) => setDesdeCaja(e.target.checked)} />
+                <input type="checkbox" checked={delTurno} onChange={(e) => setDelTurno(e.target.checked)} />
                 El efectivo sale del turno #{caja.id}
               </label>
               <div className={s.hint} style={{ margin: '6px 0 0' }}>
