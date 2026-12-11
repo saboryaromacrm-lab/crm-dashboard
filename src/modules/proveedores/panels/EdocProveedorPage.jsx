@@ -243,6 +243,78 @@ const pasaFiltroTipo = (m, f) => {
  * cronológico y después se filtra para mostrar: calcularlo sobre lo filtrado
  * daría una columna que miente en cuanto alguien elige un rango de fechas.
  */
+/**
+ * SU MERCADERÍA EN STOCK (11/12/2026, pedido del dueño: «al entrar a un
+ * proveedor, que me muestre un resumen del dinero que tengo de su mercadería
+ * en stock»). La misma cuenta que Proveedores › Montos y Gerencia › Stock
+ * valorizado, en todos los locales: cada producto cuenta en el proveedor que
+ * fija su precio. Se compara con lo que se le debe, con IVA de los dos lados.
+ */
+function StockDelProveedor({ proveedorId, saldo }) {
+  const { data: st, loading, error } = useResource(`stock-prov:${proveedorId}`, () => provApi.stockDelProveedor(proveedorId));
+  if (loading && !st) return <div className={s.hint}>Calculando su mercadería en stock…</div>;
+  if (error) return <div className={s.hint}>No se pudo calcular su mercadería en stock: {error}</div>;
+  if (!st) return null;
+  const titulo = <div className={s['section-title']}>Su mercadería en stock</div>;
+  if (!st.productos) {
+    return (
+      <>
+        {titulo}
+        <div className={s.hint} style={{ marginTop: 0 }}>
+          No hay mercadería suya en stock en ningún local (cada producto cuenta en el proveedor que fija su precio, como en Montos).
+          {st.coffit.valor > EPS ? <> Aparte, de uso de Coffit: {money(st.coffit.valor)}.</> : null}
+        </div>
+      </>
+    );
+  }
+  const cubre = saldo > EPS && st.valorConIva > EPS ? Math.round((saldo / st.valorConIva) * 100) : null;
+  return (
+    <>
+      {titulo}
+      <div className={s['detalle-grid']}>
+        <Di label="A costo de hoy, con IVA">
+          <strong>{money(st.valorConIva)}</strong>
+          <div className={s.hint} style={{ margin: 0 }}>sin IVA: {money(st.valor)}</div>
+        </Di>
+        <Di label="A precio de venta (sin IVA)">
+          {money(st.valorVenta)}
+          {st.sinPrecio > 0 && (
+            <div className={s.hint} style={{ margin: 0 }}>
+              sin contar {st.sinPrecio} {st.sinPrecio === 1 ? 'producto' : 'productos'} sin precio de venta
+            </div>
+          )}
+        </Di>
+        <Di label="Productos con stock">
+          {st.productos}
+          {st.parado.productos > 0 && (
+            <div className={s.hint} style={{ margin: 0 }}>
+              {st.parado.productos} sin ventas en {st.ventana} días: {money(st.parado.valor)} sin IVA
+            </div>
+          )}
+        </Di>
+        <Di label="Al ritmo de venta">
+          {st.diasDeStock == null ? 'no se vendió nada' : `le dura ${st.diasDeStock} ${st.diasDeStock === 1 ? 'día' : 'días'}`}
+          <div className={s.hint} style={{ margin: 0 }}>según lo vendido en {st.ventana} días</div>
+        </Di>
+        <Di label="Por local (sin IVA)">
+          {st.porSucursal.map((x) => (
+            <div key={x.id}>{x.nombre}: {money(x.valor)}</div>
+          ))}
+        </Di>
+      </div>
+      <div className={s.hint}>
+        {cubre != null
+          ? <>Lo que le debés ({money(saldo)}) es el <strong>{cubre}%</strong> de su mercadería en stock a costo con IVA. </>
+          : null}
+        Lo que más plata tiene: {st.principales.slice(0, 5).map((x) => `${x.nombre} ${money(x.valor)}`).join(' · ')}.
+        {st.sinCosto > 0 ? <> {st.sinCosto} {st.sinCosto === 1 ? 'producto no tiene' : 'productos no tienen'} costo y no suman.</> : null}
+        {st.coffit.valor > EPS ? <> Aparte, de uso de Coffit: {money(st.coffit.valor)} (no entra: ya se le cargó a ella).</> : null}
+        {' '}Cada producto cuenta en el proveedor que fija su precio, como en Proveedores › Montos.
+      </div>
+    </>
+  );
+}
+
 export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
   const { act, openModal, esJefe, toast } = useProveedores();
   const { can } = usePermissions();
@@ -476,6 +548,8 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
           es <strong>una sola, la del proveedor</strong>. El detalle de esos gastos vive en el módulo Gastos.
         </div>
       )}
+
+      <StockDelProveedor proveedorId={proveedorId} saldo={d.saldo} />
 
       {p.modoCuenta === 'libre' && d.deudaDesde && (
         <div className={cx(s.callout, s.info)}>
