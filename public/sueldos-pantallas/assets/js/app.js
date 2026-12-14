@@ -2533,6 +2533,12 @@
   const ferEstado = new Map();   // "feriadoId|empId" -> { e: "guardando"|"ok"|"error", msg }
   let ferPoner = null;           // "feriadoId|empId": formulario para poner su franco abierto
   let ferPonerFecha = "";
+  /* BUSCAR POR EMPLEADO (14/12/2026, pedido del dueño: «ver qué feriados trabajó
+     el empleado que busco y no estar buscando feriado por feriado»). Con alguien
+     elegido quedan solo los feriados que trabajó, cada uno con lo suyo; la casilla
+     muestra también los que no trabajó (para marcarlo en alguno). */
+  let ferEmp = 0;
+  let ferEmpTodos = false;
   const fechaLarga = (fi) => { const d = new Date(fi + "T00:00:00"); return `${DSEM_L[d.getDay()]} ${fi.slice(8, 10)}/${fi.slice(5, 7)}`; };
   const ferCerrado = (fi) => !!cierreDe(+fi.slice(0, 4), +fi.slice(5, 7) - 1);
   const ferMarca = (fid, empId) => feriadoTrab.find(t => t.feriadoId === fid && t.empId === empId) || null;
@@ -2568,8 +2574,46 @@
   const empFerOk = (e, fi) => TIPOS_FER.includes(e.tipo) && (!e.ingreso || e.ingreso <= fi)
     && (+e.activo !== 0 || (e.fechaCierre && fi <= e.fechaCierre));
 
+  /* Lo de UN empleado en UN feriado, en una línea: cómo se le compensó. */
+  function ferEmpTxt(f, e) {
+    const mk = ferMarca(f.id, e.id);
+    if (!mk) return `<span class="mut">No trabajó</span>`;
+    const hDia = horasDiaFer(e, f.fecha), vh = vhFeriado(e, f.fecha);
+    const plata = (hs) => (YO.montos && vh > 0 ? ` (+ ${ars(hs * vh)})` : "");
+    if (mk.modo === "pago") return `<b>Trabajó ${fmtHoras(mk.horas)} hs</b> · 💵 cobra doble${plata(mk.horas)}`;
+    const fv = +mk.francos || francosValor(mk.horas, hDia), cr = ferCreditos(e).find(c => c.id === f.id);
+    let t = `<b>Trabajó ${fmtHoras(mk.horas)} hs</b> · 🌴 ${frTxt(fv)}${cr && cr.usado ? (cr.queda > 0 ? ` · queda ${fmtFr(cr.queda)}` : " · ✓ puesto") : " · sin poner"}`;
+    if (mk.modo === "ambos") t += ` · 💵 ${fmtHoras(+mk.horasPago || 0)} hs doble${plata(+mk.horasPago || 0)}`;
+    return t;
+  }
+  /* El resumen del año de un empleado: cuántos feriados trabajó y cómo se le compensaron. */
+  function ferEmpResumenHTML(e, lista) {
+    const suyos = lista.filter(f => f.tipo === "feriado" && ferMarca(f.id, e.id));
+    if (!suyos.length) return `<div class="fer-emp-res"><b>${esc(e.nombre)}</b> no trabajó ningún feriado en ${ferAnio}.</div>`;
+    let nPago = 0, hsPago = 0, plata = 0, sinValor = 0, frGan = 0, frQueda = 0;
+    for (const f of suyos) {
+      const mk = ferMarca(f.id, e.id), vh = vhFeriado(e, f.fecha);
+      const hp = mk.modo === "pago" ? +mk.horas || 0 : mk.modo === "ambos" ? +mk.horasPago || 0 : 0;
+      if (hp > 0) { nPago++; hsPago += hp; if (vh > 0) plata += hp * vh; else sinValor++; }
+      if (mk.modo !== "pago") {
+        frGan += +mk.francos || francosValor(mk.horas, horasDiaFer(e, f.fecha));
+        const cr = ferCreditos(e).find(c => c.id === f.id); frQueda += cr ? cr.queda : 0;
+      }
+    }
+    const partes = [];
+    if (nPago) partes.push(`💵 ${nPago} a cobrar doble: ${fmtHoras(r2(hsPago))} hs${YO.montos ? ` · ${ars(plata)}${sinValor ? ` <span class="mut">(${sinValor} sin valor hora aún)</span>` : ""}` : ""}`);
+    if (frGan) partes.push(`🌴 ${frTxt(r2(frGan))} ganados${frQueda > 0 ? ` · <b class="fer-queda">${fmtFr(r2(frQueda))} sin poner</b>` : " · todos puestos"}`);
+    return `<div class="fer-emp-res"><b>${esc(e.nombre)}</b> trabajó <b>${suyos.length} feriado${suyos.length > 1 ? "s" : ""}</b> en ${ferAnio}${partes.length ? ` — ${partes.join(" · ")}` : ""}.</div>`;
+  }
+
   function renderFeriados() {
-    const lista = feriados.filter(f => +f.fecha.slice(0, 4) === ferAnio);
+    const todosDelAnio = feriados.filter(f => +f.fecha.slice(0, 4) === ferAnio);
+    const empSel = ferEmp ? empleados.find(e => e.id === ferEmp) || null : null;
+    if (ferEmp && !empSel) ferEmp = 0;
+    const lista = empSel && !ferEmpTodos ? todosDelAnio.filter(f => f.tipo === "feriado" && ferMarca(f.id, empSel.id)) : todosDelAnio;
+    /* A quién se puede buscar: los que cobran feriados o tienen alguno marcado. */
+    const buscables = empleados.filter(e => TIPOS_FER.includes(e.tipo) || feriadoTrab.some(t => t.empId === e.id))
+      .sort((a, b) => (+a.activo === 0) - (+b.activo === 0) || a.nombre.localeCompare(b.nombre, "es"));
     const hoyISO = isoDate(HOY);
     const anios = [...new Set([...feriados.map(f => +f.fecha.slice(0, 4)), HOY.getFullYear(), HOY.getFullYear() + 1])].sort();
     const soloVer = !puede("feriados");
@@ -2578,15 +2622,21 @@
           <div class="mes-box"><div class="l">Año</div><div class="d">${ferAnio}</div></div>
           <button class="nav-btn" id="ferNext" aria-label="Año siguiente"${ferAnio >= Math.max(...anios) ? " disabled" : ""}>▶</button></div>
         ${puede("feriados") ? `<button class="btn-sec" id="ferTraer" title="Propone los feriados nacionales de ${ferAnio}: los revisás antes de guardar">⬇ Traer feriados nacionales</button>
-          <button class="btn-primary" id="ferNuevo">+ Agregar día</button>` : ""}</div></div>
+          <button class="btn-primary" id="ferNuevo">+ Agregar día</button>` : ""}
+        <label class="fer-buscar">Empleado <select id="ferEmp"><option value="0">Todos</option>${buscables.map(e =>
+          `<option value="${e.id}"${e.id === ferEmp ? " selected" : ""}>${esc(e.nombre)}${+e.activo === 0 ? " (de baja)" : ""}</option>`).join("")}</select></label>
+        ${empSel ? `<label class="fer-buscar-todos"><input type="checkbox" id="ferEmpTodos"${ferEmpTodos ? " checked" : ""}> Ver también los que no trabajó</label>` : ""}</div></div>
       <div class="fer-ley"><span class="fer-chip t-feriado">Feriado</span> el que trabaja <b>cobra sus horas doble</b> (en negro, aunque esté en blanco) o se le da <b>franco</b>: <b>2 francos</b> si trabajó el día entero, <b>1</b> si fue un turno. O <b>franco y pago</b>: el franco y además se le paga doble una parte de las horas (o todas). A cada uno elegile si trabajó el <b>día entero</b> o <b>medio día</b> (o escribí las horas): se le paga o se le da franco por lo que trabajó. El que no viene <b>no pierde nada</b>: no es falta.
         <span class="fer-chip t-no_laborable">No laborable</span> día normal: se paga simple y si no viene es falta.</div>
       ${FRANCO_INFO_HTML}
       ${soloVer ? `<div class="banner-solover">👁 Tenés <b>Feriados</b> solo para ver: podés mirar todo, pero no cambiar nada.</div>` : ""}`;
     if (ferImport) h += ferImportHTML();
     if (ferForm) h += ferFormHTML(ferForm);
+    if (empSel) h += ferEmpResumenHTML(empSel, todosDelAnio);
 
-    if (!lista.length) {
+    if (empSel && !lista.length) {
+      h += todosDelAnio.length ? "" : `<div class="empty-state">No hay feriados cargados en ${ferAnio}.</div>`;
+    } else if (!lista.length) {
       h += `<div class="empty-state">No hay feriados cargados en ${ferAnio}.${puede("feriados") ? ` Tocá <b>⬇ Traer feriados nacionales</b> para cargarlos de una, o <b>+ Agregar día</b>.` : ""}</div>`;
     } else {
       const prox = lista.find(f => f.fecha >= hoyISO);
@@ -2597,6 +2647,7 @@
         const nPago = marcas.filter(t => t.modo === "pago").length, nFr = marcas.filter(t => t.modo === "franco").length, nAmb = marcas.filter(t => t.modo === "ambos").length;
         const abierto = ferSel === f.id && f.tipo === "feriado";
         const estado = f.tipo !== "feriado" ? `<span class="mut">Día normal</span>`
+          : empSel ? ferEmpTxt(f, empSel)
           : marcas.length ? `<b>${marcas.length} trabajaron</b>${nPago ? ` · ${nPago} cobra${nPago > 1 ? "n" : ""} doble` : ""}${nFr ? ` · ${nFr} franco${nFr > 1 ? "s" : ""} a favor` : ""}${nAmb ? ` · ${nAmb} franco y pago` : ""}`
           // Pendiente solo desde el mes que se está liquidando (lo anterior ya se pagó)
           : f.fecha <= hoyISO && f.fecha >= desdePend && !ferCerrado(f.fecha) ? `<span class="fer-pend">Marcá quién trabajó</span>` : `<span class="mut">Nadie marcado</span>`;
@@ -2623,7 +2674,7 @@
   /* Panel de un feriado: la gente de ese día, por local */
   function ferPanelHTML(f) {
     const fi = f.fecha, cerrado = ferCerrado(fi), soloVer = !puede("feriados");
-    const gente = empleados.filter(e => empFerOk(e, fi) || ferMarca(f.id, e.id));
+    const gente = empleados.filter(e => (empFerOk(e, fi) || ferMarca(f.id, e.id)) && (!ferEmp || e.id === ferEmp));
     if (!gente.length) return `<div class="fer-panel"><div class="empty-state">No hay empleados que trabajen por horas o sueldo ese día.</div></div>`;
     const grupos = new Map();
     for (const e of gente) { const l = localDeEmp(e.id, fi); if (!grupos.has(l)) grupos.set(l, []); grupos.get(l).push(e); }
@@ -2719,7 +2770,7 @@
 
   /* Francos por feriados trabajados: lo que dio cada feriado, lo puesto y lo que queda */
   function ferSaldosHTML() {
-    const filas = empleados.map(e => {
+    const filas = empleados.filter(e => !ferEmp || e.id === ferEmp).map(e => {
       const cr = ferCreditos(e);
       if (!cr.length) return null;
       const sum = (k) => r2(cr.reduce((s, c) => s + c[k], 0));
@@ -2839,6 +2890,8 @@
     const anios = [...new Set([...feriados.map(f => +f.fecha.slice(0, 4)), HOY.getFullYear(), HOY.getFullYear() + 1])];
     if (q("ferPrev")) q("ferPrev").onclick = () => { ferAnio = Math.max(Math.min(...anios), ferAnio - 1); ferSel = null; renderFeriados(); };
     if (q("ferNext")) q("ferNext").onclick = () => { ferAnio = Math.min(Math.max(...anios), ferAnio + 1); ferSel = null; renderFeriados(); };
+    if (q("ferEmp")) q("ferEmp").onchange = (ev) => { ferEmp = +ev.target.value || 0; ferEmpTodos = false; ferSel = null; renderFeriados(); };
+    if (q("ferEmpTodos")) q("ferEmpTodos").onchange = (ev) => { ferEmpTodos = ev.target.checked; renderFeriados(); };
     c.querySelectorAll("[data-feropen]").forEach(b => b.onclick = () => { const id = +b.dataset.feropen; ferSel = ferSel === id ? null : id; renderFeriados(); });
     if (q("ferNuevo")) q("ferNuevo").onclick = () => { ferForm = { id: 0, fecha: `${ferAnio}-01-01`, nombre: "", tipo: "feriado" }; ferImport = null; renderFeriados(); q("ferFecha") && c.querySelector("#ferFecha").focus(); };
     c.querySelectorAll("[data-feredit]").forEach(b => b.onclick = () => { const f = feriados.find(x => x.id === +b.dataset.feredit); ferForm = { ...f }; ferImport = null; renderFeriados(); window.scrollTo(0, 0); });

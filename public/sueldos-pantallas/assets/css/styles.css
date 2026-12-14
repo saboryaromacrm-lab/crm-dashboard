@@ -1151,6 +1151,11 @@ table.tbl-sem{font-size:14px;min-width:900px}
 /* ---------------- FERIADOS ---------------- */
 .fer-ley,.ag-ayuda{background:#fff;border:1px solid var(--c-border);border-radius:var(--rad);padding:10px 14px;margin:0 0 14px;line-height:1.8;color:var(--c-text-2)}
 .fer-ley .fer-chip{margin-right:4px}
+/* Buscar por empleado (14/12/2026) */
+.fer-buscar{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--c-text-2)}
+.fer-buscar select{min-width:170px}
+.fer-buscar-todos{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--c-text-2);cursor:pointer}
+.fer-emp-res{background:#fff;border:1px solid var(--c-border);border-radius:var(--rad);padding:10px 14px;margin:0 0 12px;line-height:1.7}
 .fer-chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;white-space:nowrap}
 .fer-chip.t-feriado{background:#fff1e6;color:var(--c-pri)}
 .fer-chip.t-no_laborable{background:#eef1f5;color:var(--c-text-2)}

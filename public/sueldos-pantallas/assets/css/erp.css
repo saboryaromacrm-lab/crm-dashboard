@@ -262,7 +262,7 @@ h1, h2, h3, h4 { color: var(--erp-marron-osc); }
 
 /* Tarjetas: bordes suaves, radio y sombra del panel */
 .card, .emp-item, .emp-card, .form-panel, .stat-card, .filtros, .cal-panel, .info-sec, .info-intro,
-.fer-dia, .fer-ley, .rg-ex, .rg-col, .recibo, .tbl-wrap, .rg-scroll, .grid-scroll, .empty-state, .ap-box, .rg-sec {
+.fer-dia, .fer-ley, .fer-emp-res, .rg-ex, .rg-col, .recibo, .tbl-wrap, .rg-scroll, .grid-scroll, .empty-state, .ap-box, .rg-sec {
   border-color: var(--c-border);
   box-shadow: var(--erp-sombra);
 }
