@@ -19,7 +19,20 @@ import { ProveedorMenu } from '../components/ProveedorMenu.jsx';
  * migrar; el que sabe si está completo es el que carga.
  */
 export function PadronPanel() {
-  const { proveedores, openModal, recargar, toast } = useProveedores();
+  const { proveedores, openModal, recargar, toast, goPanel, panels } = useProveedores();
+  /*
+   * CLIC EN LA FILA → SU ESTADO DE CUENTA (14/12/2026, pedido del dueño). El
+   * nombre sigue abriendo su menú, y el tilde, Ficha y × hacen lo suyo. Lo de
+   * adentro del menú (se dibuja fuera de la fila, pero React igual propaga el
+   * clic) no cuenta, ni el clic que termina de seleccionar texto para copiarlo.
+   */
+  const veEdoc = (panels ?? []).some((x) => x.id === 'edoc');
+  const alEstadoDeCuenta = (e, id) => {
+    if (!veEdoc || !e.currentTarget.contains(e.target)) return;
+    if (e.target.closest('button, a, input, label, select, textarea, [role="menu"], [role="menuitem"]')) return;
+    if (window.getSelection?.()?.toString()) return;
+    goPanel('edoc', { proveedorId: id });
+  };
   const [buscar, setBuscar] = useState('');
   const [soloPendientes, setSoloPendientes] = useState(false);
   /* 0164: '' todos · 'si' solo locales · 'no' solo de afuera. */
@@ -99,7 +112,12 @@ export function PadronPanel() {
             ? 'var(--crm-color-success)'
             : cargados === 0 ? 'var(--crm-color-text-muted)' : 'var(--crm-color-warning, #b45309)';
           return (
-            <tr key={p.id}>
+            <tr
+              key={p.id}
+              onClick={(e) => alEstadoDeCuenta(e, p.id)}
+              style={veEdoc ? { cursor: 'pointer' } : undefined}
+              title={veEdoc ? 'Clic para ver su estado de cuenta (en el nombre, sus opciones)' : undefined}
+            >
               <td>
                 {/* Clic en el nombre (13/10): la orden de pedido, su estado de cuenta o su WhatsApp. */}
                 <ProveedorMenu proveedorId={p.id} nombre={p.nombre} enPadron />
