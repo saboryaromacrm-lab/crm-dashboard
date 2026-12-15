@@ -171,6 +171,119 @@ function EstadoCoffitcost({ version, onEnviado, toast }) {
   );
 }
 
+/*
+ * RECHAZADOS POR COFFITCOST (15/12/2026, pedido del dueño): lo que se mandó y
+ * CoffitCost no usó, con el motivo que dio y qué hacer. Sale de la respuesta
+ * del último envío bueno; «desde» mira los envíos anteriores.
+ */
+const MOTIVO = {
+  no_encontrados: {
+    titulo: 'No existe en CoffitCost',
+    por: () => 'CoffitCost no tiene ningún ingrediente con ese nombre.',
+    hacer: 'Poné en «Nombre en CoffitCost» el nombre exacto de allá (Editar), o crealo en CoffitCost.',
+  },
+  unidad_incompatible: {
+    titulo: 'Unidad distinta',
+    por: (d) => `Mandamos el costo por ${d.unidad_enviada ?? '?'} y allá el ingrediente se mide en ${d.unidad_ingrediente ?? '?'}.`,
+    hacer: 'Cambiá «Costo» del ingrediente a una unidad que se pueda pasar (kg / 100 g / g, o litro / ml), o la unidad en CoffitCost.',
+  },
+  ambiguos: {
+    titulo: 'Nombre repetido allá',
+    por: () => 'En CoffitCost hay más de un ingrediente que coincide con ese nombre y no sabe a cuál ponérselo.',
+    hacer: 'Dejá uno solo con ese nombre en CoffitCost, o usá un nombre más preciso.',
+  },
+  mas_viejos: {
+    titulo: 'Allá tiene uno más nuevo',
+    por: () => 'CoffitCost ya tiene un costo con fecha más nueva que el que mandamos, y no lo pisa.',
+    hacer: 'Mirá en CoffitCost quién cargó ese costo y si está bien.',
+  },
+  invalidos: {
+    titulo: 'Dato inválido',
+    por: () => 'CoffitCost dice que el costo o la unidad que mandamos no son válidos.',
+    hacer: 'Revisá el costo convertido del ingrediente (que no sea 0 ni absurdo).',
+  },
+  otro: {
+    titulo: 'Otro motivo',
+    por: (d, x) => `CoffitCost lo puso en «${String(x.clave).replace(/_/g, ' ')}».`,
+    hacer: 'Consultalo con quien maneja CoffitCost.',
+  },
+};
+const fmtCostoEnviado = (e) => (e ? `$${Number(e.costo).toLocaleString('es-AR', { maximumFractionDigits: 4 })} /${e.unidad}` : '—');
+
+function RechazadosCoffitcost({ version, onEditar }) {
+  const { data: r } = useResource(`coffitcost-rechazados:${version}`, () => httpClient.get('/cafeteria/ingredientes/coffitcost/rechazados'));
+  const [abierto, setAbierto] = useState(true);
+  const [verActualizados, setVerActualizados] = useState(false);
+  if (!r || !r.envio) return null;
+  const n = r.rechazados?.length ?? 0;
+  return (
+    <div className={cx(s.card)} style={{ padding: 14, display: 'grid', gap: 10, borderColor: n ? 'var(--crm-color-danger)' : undefined }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 15 }}>Rechazados por CoffitCost{r.leida ? ` (${n})` : ''}</strong>
+        <span className={s.hint} style={{ margin: 0 }}>
+          según el envío {r.envio.referencia} del {fmtFecha(r.envio.fecha)} {horaAr(r.envio.fecha)}
+          {r.resumen && <> · {r.resumen.recibidos ?? r.envio.cantidad} recibidos · {r.resumen.actualizados} actualizados · {r.resumen.sinCambios} sin cambios · <strong>{r.resumen.rechazados} rechazados</strong></>}
+        </span>
+        {r.leida && n > 0 && <Btn small onClick={() => setAbierto((v) => !v)} style={{ marginLeft: 'auto' }}>{abierto ? 'Ocultar' : 'Ver'}</Btn>}
+      </div>
+      {!r.leida ? (
+        <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
+          {r.motivo === 'cortada'
+            ? 'La respuesta de ese envío quedó guardada cortada (antes se guardaba solo el principio). Tocá «Enviar ahora» arriba y acá aparece el detalle completo.'
+            : 'CoffitCost no devolvió el detalle en ese envío. Tocá «Enviar ahora» arriba para volver a pedirlo.'}
+        </div>
+      ) : n === 0 ? (
+        <div className={s.hint} style={{ margin: 0 }}>CoffitCost usó todos los costos que le mandamos (o ya los tenía iguales).</div>
+      ) : abierto && (
+        <Table cols={[{ h: 'Ingrediente' }, { h: 'Qué mandamos', num: true }, { h: 'Por qué no lo tomó' }, { h: 'Desde' }, { h: '', cls: 'actions-col' }]}>
+          {r.rechazados.map((x) => {
+            const m = MOTIVO[x.motivo] ?? MOTIVO.otro;
+            return (
+              <tr key={`${x.clave}|${x.nombre}`}>
+                <td>
+                  <strong>{x.ingrediente?.nombre ?? x.nombre}</strong>
+                  <div className={s.hint} style={{ margin: 0 }}>en CoffitCost: <strong>{x.nombre}</strong></div>
+                  {!x.ingrediente && <div className={s.hint} style={{ margin: 0, color: 'var(--crm-color-warning)' }}>Ya no está en la lista de ingredientes (o le cambiaron el nombre).</div>}
+                </td>
+                <td className={s.num}>{fmtCostoEnviado(x.ingrediente?.enviado)}</td>
+                <td>
+                  <span style={{ color: 'var(--crm-color-danger)', fontWeight: 600 }}>{m.titulo}</span>
+                  <div style={{ fontSize: 13 }}>{m.por(x.datos ?? {}, x)}</div>
+                  {x.motivo === 'otro' && x.detalle && <div className={s.hint} style={{ margin: 0 }}>{x.detalle}</div>}
+                  <div className={s.hint} style={{ margin: '2px 0 0' }}>Qué hacer: {m.hacer}</div>
+                </td>
+                <td>
+                  {x.desde?.referencia}
+                  <div className={s.hint} style={{ margin: 0 }}>
+                    {fmtFecha(x.desde?.fecha)}{x.vecesSeguidas > 1 ? ` · ${x.vecesSeguidas} envíos seguidos` : ' · solo en este'}
+                  </div>
+                </td>
+                <td className={s['actions-col']}>
+                  {x.ingrediente && <Btn small onClick={() => onEditar(x.ingrediente.id)}>Editar</Btn>}
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+      {r.leida && r.actualizados?.length > 0 && (
+        <div>
+          <Btn small onClick={() => setVerActualizados((v) => !v)}>{verActualizados ? 'Ocultar' : 'Ver'} {r.actualizados.length === 1 ? 'el que sí actualizó' : `los ${r.actualizados.length} que sí actualizó`}</Btn>
+          {verActualizados && (
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+              {r.actualizados.map((a) => (
+                <li key={a.nombre}>
+                  {a.nombre}: {a.costoAnterior == null ? '—' : `$${a.costoAnterior.toLocaleString('es-AR', { maximumFractionDigits: 4 })}`} → <strong>{a.costoNuevo == null ? '—' : `$${a.costoNuevo.toLocaleString('es-AR', { maximumFractionDigits: 4 })}`}</strong>{a.unidad ? ` /${a.unidad}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CoffitIngredientes() {
   const { store, toast } = useProductos();
   const { data, loading, error, reload } = useResource('coffit-ingredientes', () => httpClient.get('/cafeteria/ingredientes'));
@@ -229,7 +342,11 @@ export function CoffitIngredientes() {
         real — factura <strong>con IVA</strong>, remito <strong>sin IVA</strong>, con sus descuentos — convertido a la unidad que
         elijas. Se actualiza solo con cada factura. Un precio «a confirmar» (como las hormas a $0,10) no cuenta: sigue el anterior.
       </div>
-      <EstadoCoffitcost version={version} toast={toast} />
+      <EstadoCoffitcost version={version} toast={toast} onEnviado={() => setVersion((v) => v + 1)} />
+      <RechazadosCoffitcost
+        version={version}
+        onEditar={(id) => { const f = (data ?? []).find((x) => x.id === id); if (f) { setQuitando(null); setForm(f); } }}
+      />
       <div className={s.toolbar} style={{ margin: 0 }}>
         <input type="search" placeholder="Buscar ingrediente…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar ingrediente" />
         <BuscadorOpcion

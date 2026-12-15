@@ -1624,6 +1624,16 @@ const importacionesPorProveedor = () => httpClient.get('/productos/importaciones
 /** Pasar artículos de una lista a otra (28/9/2026) y quién más usa una lista. */
 const moverLista = (o) => _mutate(() => httpClient.post('/productos/mover-lista', o));
 const usoLista = (id) => httpClient.get(`/listas/${id}/uso`);
+/**
+ * Agregar productos a una lista de a muchos (15/12/2026, la «venta de a 3»).
+ * La vista previa (`simular`) no toca nada y no recarga; grabar sí.
+ */
+const simularAgregarALista = async (o) => {
+  try { return { ok: true, ...(await httpClient.post('/productos/agregar-a-lista', { ...o, simular: true })) }; } catch (e) { return _fallo(e); }
+};
+const agregarALista = (o) => _mutate(() => httpClient.post('/productos/agregar-a-lista', { ...o, simular: false }));
+/** Una lista nueva al FINAL del orden de preferencia (así no le gana a la Mayorista). */
+const crearListaVenta = (o) => _mutate(() => httpClient.post('/listas', o));
 
 /**
  * ELIMINAR LISTAS VACÍAS (30/9/2026, Listas de precios). De a una en el
@@ -1696,7 +1706,7 @@ export const inventoryStore = {
   datosBajos, refrescarBajos, refrescarBajosCoffit, analisisBajos, bajosRojos, guardarStockMinimo,
   crearProducto, editarProducto, eliminarProducto, cambiarEstadoProducto, cambiarControlStock,
   sugerenciasArchivado, archivarLote, bajaLote, clasificarLote,
-  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
+  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, simularAgregarALista, agregarALista, crearListaVenta, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
   crearCatalogo, editarCatalogo, eliminarCatalogo, fusionarCatalogo, siguienteCodigo, siguienteEan,
   crearProveedor, editarProveedor, eliminarProveedor,
   percepcionesProveedor, guardarPercepcionesProveedor,

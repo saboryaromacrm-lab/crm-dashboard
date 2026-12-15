@@ -37,6 +37,7 @@ import { ImportarFormatosVentaModal } from './modals/ImportarFormatosVentaModal.
 import { RedondearMarkupsModal } from './modals/RedondearMarkupsModal.jsx';
 import { AjustarMarkupsModal, AjustesMarkupModal } from './modals/AjustarMarkupsModal.jsx';
 import { MoverListaModal } from './modals/MoverListaModal.jsx';
+import { AgregarPorMarcaModal } from './modals/AgregarPorMarcaModal.jsx';
 import { ActualizarClasificacionModal } from './modals/ActualizarClasificacionModal.jsx';
 import { AccionLoteModal } from './modals/AccionLoteModal.jsx';
 import { ExportarProductosModal } from './modals/ExportarProductosModal.jsx';
@@ -267,6 +268,7 @@ const REGISTRY = {
   ajustarMarkups: AjustarMarkupsModal,
   ajustesMarkup: AjustesMarkupModal,
   moverLista: MoverListaModal,
+  agregarPorMarca: AgregarPorMarcaModal,
   movimientoCoffit: MovimientoCoffitModal,
   cierreCoffit: CierreCoffitModal,
   motivoCoffit: MotivoCoffitModal,

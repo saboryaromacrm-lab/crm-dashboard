@@ -422,6 +422,53 @@ function DescuentosConNombre({ opciones, puestos, onAlternar, habilitado }) {
  * Ticket
  * ==================================================================== */
 
+/**
+ * EL PRECIO POR UNIDAD DEL RENGLÓN (15/12/2026, pedido de Lucas: «ponerle el
+ * mismo formato que la columna subtotal»). Se ve CON IVA y como plata
+ * («$7.167,00»), igual que el subtotal y el cartel de góndola; antes mostraba
+ * el neto sin IVA en un campo («5923.140») y no cerraba con el subtotal.
+ *
+ * Quien puede pisar el precio lo toca y lo escribe CON IVA; al salir se
+ * guarda el neto (final ÷ IVA, sin cortar: el mismo criterio que `netoExacto`
+ * del servidor, para que la caja cobre el número escrito).
+ */
+function PrecioUnitario({ neto, iva, editable, nombre, onCambiar }) {
+  const factor = 1 + (Number(iva) || 0) / 100;
+  const final = Math.round((Number(neto) || 0) * factor * 100) / 100;
+  const [texto, setTexto] = useState(null);
+  if (!editable) return <span title="Precio por unidad, con IVA">{money(final)}</span>;
+  if (texto == null) {
+    return (
+      <button
+        type="button" className={p.precioBoton} title="Precio por unidad, con IVA. Tocalo para cambiarlo."
+        aria-label={`Precio de ${nombre}: ${money(final)}. Cambiar`}
+        onClick={() => setTexto(final.toFixed(2))}
+      >
+        {money(final)}
+      </button>
+    );
+  }
+  const guardar = () => {
+    const v = Number(String(texto).replace(/\./g, '').replace(',', '.'));
+    const valor = String(texto).includes(',') ? v : Number(texto);
+    if (Number.isFinite(valor) && valor >= 0 && Math.abs(valor - final) >= 0.005) onCambiar(valor / factor);
+    setTexto(null);
+  };
+  return (
+    <input
+      className={p.inputMini} style={{ width: 96 }} autoFocus
+      type="text" inputMode="decimal" aria-label={`Precio de ${nombre}, con IVA`}
+      value={texto}
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={guardar}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); guardar(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTexto(null); }
+      }}
+    />
+  );
+}
+
 function Ticket({ renglones, dispatch, permitirStockNegativo, descuentoMax, sinDescuentoManual, puedePisarPrecio, preciosDe, ultimoKey, listasPorId, overrideBloqueado, retiro, enEspera }) {
   if (!renglones.length) {
     return (
@@ -669,14 +716,10 @@ function Ticket({ renglones, dispatch, permitirStockNegativo, descuentoMax, sinD
                   })()}
                 </td>
                 <td className={p.num}>
-                  {puedePisarPrecio ? (
-                    <input
-                      className={p.inputMini}
-                      type="number" min="0" step="0.01"
-                      value={r.precioUnitario}
-                      onChange={(e) => dispatch({ tipo: 'precio', uid: r.uid, valor: e.target.value })}
-                    />
-                  ) : money(r.precioUnitario)}
+                  <PrecioUnitario
+                    neto={r.precioUnitario} iva={r.iva} editable={puedePisarPrecio} nombre={r.nombre}
+                    onCambiar={(neto) => dispatch({ tipo: 'precio', uid: r.uid, valor: neto })}
+                  />
                 </td>
                 {/*
                   Con un descuento CON NOMBRE ganando, el campo se vuelve texto.
@@ -2093,9 +2136,9 @@ export function PosPanel() {
                   ))}
                   {sugerencia.renglones.length > 4 && <li className={s.muted}>y {sugerencia.renglones.length - 4} más</li>}
                 </ul>
-                {mediosMayorista && (
+                {mediosMayorista && sugerencia.conMediosMayorista && (
                   <div className={s.hint} style={{ margin: '4px 0 0' }}>
-                    Solo pagando con {mediosMayorista}.
+                    {sugerencia.renglones.every((r) => r.esMayorista) ? 'Solo' : 'Lo mayorista, solo'} pagando con {mediosMayorista}.
                   </div>
                 )}
                 <div style={{ marginTop: 8 }}>

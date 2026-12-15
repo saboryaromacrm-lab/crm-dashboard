@@ -161,6 +161,19 @@ test('sugerenciaMayorista: los renglones que cumplen, con el motivo y el ahorro 
   assert.equal(sugerenciaMayorista(renglones, preciosDe, ctxDe(renglones, { aplicado: true })), null, 'aceptado: ya no se ofrece');
 });
 
+test('sugerenciaMayorista con una lista MINORISTA «de a 3» (15/12/2026): no pide los medios del mayorista', () => {
+  const cat = { ...catalogo, listas: [...catalogo.listas, { listaId: 5, modalidadId: 10, esBase: false, nombre: 'Por 3 unidades', etiqueta: 'Minorista 4', modalidad: 'Minorista' }] };
+  const r = { uid: 1, key: 'a', productoId: 5, marcaId: 9, cantidad: 3, iva: 21, precioLista: 100, listaId: 1, nombre: 'Coca 500' };
+  const preciosDe = () => [{ listaId: 2, precio: 85, unidadesMinimas: 12 }, { listaId: 5, precio: 92, unidadesMinimas: 3 }, { listaId: 1, precio: 100, unidadesMinimas: 0 }];
+  const s3 = sugerenciaMayorista([r], preciosDe, contextoResolucion({ catalogo: cat, cliente: null, renglones: [r], aplicado: false }));
+  assert.equal(s3.renglones[0].lista, 'Minorista 4');
+  assert.equal(s3.conMediosMayorista, false, 'se cobra con cualquier medio');
+  const r12 = { ...r, cantidad: 12 };
+  const s12 = sugerenciaMayorista([r12], preciosDe, contextoResolucion({ catalogo: cat, cliente: null, renglones: [r12], aplicado: false }));
+  assert.equal(s12.renglones[0].lista, 'Mayorista 1', 'con 12 gana la mayorista (mejor orden)');
+  assert.equal(s12.conMediosMayorista, true);
+});
+
 test('sugerenciaMayorista contra la promo que tiene (14/12/2026): la que no corre en el mayorista se pierde', () => {
   const r = { uid: 1, key: 'a', productoId: 5, marcaId: 9, cantidad: 12, unidadesPorBulto: 12, iva: 21, precioLista: 100, listaId: 1, nombre: 'Coca', oferta: '3 o más', ofertaId: 40 };
   const conOfertas = (listas) => contextoResolucion({ catalogo: { ...catalogo, ofertas: [{ id: 40, listas }] }, renglones: [r], aplicado: false });

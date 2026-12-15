@@ -231,6 +231,8 @@ export function MargenesPanel() {
             {isAdmin && (
               <>
                 <Btn variant="btn-primary" small onClick={() => openModal('ajustarMarkups')}>Ajustar markups</Btn>
+                {/* La «venta de a 3» (15/12/2026): una lista para muchos productos de una vez, por marca. */}
+                <Btn small onClick={() => openModal('agregarPorMarca')}>Agregar por marcas</Btn>
                 <Btn small onClick={() => openModal('ajustesMarkup')}>Ajustes hechos</Btn>
                 <Btn small onClick={() => redondear()} disabled={!totales.valores}>Redondear markups</Btn>
               </>
@@ -377,6 +379,11 @@ export function MargenesPanel() {
               </span>
               {isAdmin && markups.length > 0 && (
                 <Btn small onClick={(e) => { e.stopPropagation(); redondear(l.listaId, l.lista); }}>Redondear esta lista</Btn>
+              )}
+              {isAdmin && l.listaId !== listaBaseId && (
+                <Btn small onClick={(e) => { e.stopPropagation(); openModal('agregarPorMarca', { listaId: l.listaId }); }}>
+                  Agregar por marcas
+                </Btn>
               )}
               {isAdmin && l.total > 0 && l.listaId !== listaBaseId && (
                 <Btn small onClick={(e) => { e.stopPropagation(); openModal('moverLista', { origenId: l.listaId, origen: l.lista, filas }); }}>

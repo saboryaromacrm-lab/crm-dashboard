@@ -1,0 +1,403 @@
+/**
+ * AGREGAR PRODUCTOS A UNA LISTA POR MARCA (15/12/2026, pedido de Lucas)
+ * ============================================================================
+ * «Con la venta de a 3 no quiero una promoción nueva, sino un formato de venta
+ * con cantidad mínima 3 […] seleccionar marcas y que automáticamente me cree la
+ * lista para no estar poniendo una a una, con un markup que yo ponga».
+ *
+ * Se elige (o se crea) la lista, las marcas, el markup y desde cuántas
+ * unidades. La vista previa la arma el SERVIDOR con la misma cuenta que va a
+ * grabar (costo × markup, IVA y redondeo de góndola), así que lo que se ve es lo
+ * que queda. Se destilda lo que no va, y recién ahí se graba, con una segunda
+ * confirmación.
+ */
+import { useMemo, useRef, useState } from 'react';
+import { cx } from '@shared/utils/classNames.js';
+import { useProductos } from '../../context/ProductosContext.jsx';
+import { deSaborYAroma } from '../../domain/exclusivoCoffit.js';
+import { money, num } from '../../domain/format.js';
+import { ModalShell } from '../Modal.jsx';
+import { Btn, Table, usePaginado, s } from '../ui.jsx';
+
+/** El nombre que propone para la lista nueva (15/12/2026, Lucas: «que se llame ESPECIAL X3, así diferenciamos bien»). */
+const NOMBRE_X3 = 'ESPECIAL X3';
+const norm = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+
+const ESTADO = {
+  nuevo: 'Se agrega',
+  actualiza: 'Se actualiza',
+  'ya-esta': 'Ya está (queda igual)',
+  granel: 'Granel: no entra',
+  'sin-costo': 'Sin costo: no entra',
+};
+
+export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
+  const { store, closeModal, toast } = useProductos();
+  const catalogo = store.state.listasCatalogo ?? { listas: [], modalidades: [] };
+  const baseId = Number(store.state.configVentas?.listaBaseId) || null;
+  const activas = (catalogo.listas ?? []).filter((l) => l.activa && l.id !== baseId).sort((a, b) => a.orden - b.orden);
+  const modalidades = catalogo.modalidades ?? [];
+  const minorista = modalidades.find((m) => norm(m.nombre).includes('minorista')) ?? modalidades[0];
+
+  /* Si ya existe la ESPECIAL X3, viene elegida; si no, se propone crearla. */
+  const x3 = activas.find((l) => norm(l.nombre) === norm(NOMBRE_X3));
+  const [listaId, setListaId] = useState(listaInicial ? String(listaInicial) : x3 ? String(x3.id) : 'nueva');
+  const [nueva, setNueva] = useState({ nombre: NOMBRE_X3, modalidadId: minorista ? String(minorista.id) : '' });
+  const [marcasSel, setMarcasSel] = useState([]);
+  const [qMarca, setQMarca] = useState('');
+  const [markup, setMarkup] = useState('');
+  const [minimo, setMinimo] = useState('3');
+  const [pisar, setPisar] = useState(false);
+  const [plan, setPlan] = useState(null);
+  const [tildados, setTildados] = useState(() => new Set());
+  const [cargando, setCargando] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const enVuelo = useRef(false);
+  /* Los que más van a la X3 son los que ya tienen precio Mayorista: por defecto solo esos (se puede sacar). */
+  const [soloMayorista, setSoloMayorista] = useState(true);
+  const [verAyuda, setVerAyuda] = useState(true);
+
+  /* Las listas de la modalidad Mayorista y la fila Mayorista de cada producto (la de mejor orden). */
+  const listasMayorista = useMemo(() => new Map(
+    (catalogo.listas ?? []).filter((l) => l.activa && norm(l.modalidad).includes('mayorista')).map((l) => [l.id, l]),
+  ), [catalogo.listas]);
+  const filaMayorista = (p) => (p.listas ?? [])
+    .filter((l) => listasMayorista.has(l.listaId))
+    .sort((a, b) => (Number(listasMayorista.get(a.listaId)?.orden) || 0) - (Number(listasMayorista.get(b.listaId)?.orden) || 0))[0] ?? null;
+  /* La Mayorista sin mínimo por producto se habilita por la regla de la marca, el bulto o el monto del ticket. */
+  const reglaMarca = useMemo(() => new Map((catalogo.reglasMarca ?? []).filter((r) => r.activa !== false).map((r) => [norm(r.marca), Number(r.unidadesMinimas) || 0])), [catalogo.reglasMarca]);
+  const productosPorId = useMemo(() => new Map(store.state.productos.map((p) => [p.id, p])), [store.state.productos]);
+
+  /* Las marcas con productos vendibles (no archivados, no exclusivos de Coffit), con cuántos tiene cada una. */
+  const productosPorMarca = useMemo(() => {
+    const m = new Map();
+    for (const p of store.state.productos) {
+      if (!deSaborYAroma(p) || (p.estado || 'activo') === 'archivado' || !p.marca) continue;
+      if (!m.has(p.marca)) m.set(p.marca, []);
+      m.get(p.marca).push(p.id);
+    }
+    return m;
+  }, [store.state.productos]);
+  /*
+   * LA AYUDA (15/12/2026, Lucas: «los productos que van a tener la X3 son los
+   * que tienen lista mayorista; quiero ver cuáles son esas marcas y poder
+   * asignarles la X3»): por marca, cuántos productos tienen Mayorista, con qué
+   * markup y desde cuántas unidades, y cuántos ya están en la lista elegida.
+   */
+  const listaDestinoId = listaId && listaId !== 'nueva' ? Number(listaId) : null;
+  const marcasMayorista = useMemo(() => {
+    const out = [];
+    for (const [marca, ids] of productosPorMarca) {
+      let con = 0; let yaEsta = 0; const mks = []; const mins = new Map();
+      const conIds = [];
+      for (const id of ids) {
+        const p = productosPorId.get(id);
+        const f = p && filaMayorista(p);
+        if (!f) continue;
+        con += 1; conIds.push(id);
+        if (f.modoPrecio !== 'precio' && Number.isFinite(Number(f.markup))) mks.push(Number(f.markup));
+        const u = Number(f.unidadesMinimas) || 0;
+        mins.set(u, (mins.get(u) ?? 0) + 1);
+        if (listaDestinoId && (p.listas ?? []).some((l) => l.listaId === listaDestinoId)) yaEsta += 1;
+      }
+      if (!con) continue;
+      const minTipico = [...mins].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+      out.push({
+        marca, total: ids.length, con, conIds, yaEsta,
+        markupProm: mks.length ? mks.reduce((a, b) => a + b, 0) / mks.length : null,
+        markupMin: mks.length ? Math.min(...mks) : null, markupMax: mks.length ? Math.max(...mks) : null,
+        minTipico,
+      });
+    }
+    return out.sort((a, b) => b.con - a.con || a.marca.localeCompare(b.marca));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productosPorMarca, productosPorId, listasMayorista, listaDestinoId]);
+  const marcasOpciones = useMemo(() => {
+    const ql = norm(qMarca.trim());
+    return [...productosPorMarca.keys()].sort()
+      .filter((m) => !marcasSel.includes(m) && (!ql || norm(m).includes(ql)))
+      .slice(0, 30);
+  }, [productosPorMarca, qMarca, marcasSel]);
+
+  const invalidar = () => { setPlan(null); setConfirmando(false); };
+  const esNueva = listaId === 'nueva';
+  const mk = Number(String(markup).replace(',', '.'));
+  const min = Number(String(minimo).replace(',', '.'));
+  const datosOk = (esNueva ? nueva.nombre.trim() && nueva.modalidadId : listaId)
+    && marcasSel.length > 0 && markup !== '' && Number.isFinite(mk) && mk >= 0 && Number.isFinite(min) && min >= 0;
+  const productoIds = marcasSel.flatMap((m) => (productosPorMarca.get(m) ?? [])
+    .filter((id) => !soloMayorista || (productosPorId.get(id) && filaMayorista(productosPorId.get(id)))));
+  const ayudaFiltrada = marcasMayorista.filter((x) => !qMarca.trim() || norm(x.marca).includes(norm(qMarca.trim())));
+  const faltanEnSel = ayudaFiltrada.filter((x) => !marcasSel.includes(x.marca) && x.yaEsta < x.con);
+  const pagAyuda = usePaginado(ayudaFiltrada, 'ayuda-x3', `${qMarca}|${listaDestinoId}`);
+
+  /* Para la vista previa de una lista que todavía no existe se cotiza contra
+     cualquier otra no base: solo importa el costo, y nada está cargado ahí con
+     su id. El estado «ya está» no aplica a una lista nueva. */
+  const listaParaSimular = esNueva ? (activas[0]?.id ?? null) : Number(listaId);
+
+  const verPlan = async () => {
+    if (!datosOk || !listaParaSimular) return;
+    setCargando(true);
+    /* Con una lista nueva se cotiza «pisando»: si no, lo que ya está en la lista
+     prestada (la Mayorista) volvía con SU precio y no con el del markup nuevo. */
+    const r = await store.simularAgregarALista({ listaId: listaParaSimular, productoIds, markup: mk, unidadesMinimas: min, pisar: esNueva ? true : pisar });
+    setCargando(false);
+    if (!r.ok) { toast(r.error || 'No se pudo armar la vista previa.', 'err'); return; }
+    const filas = (esNueva
+      ? r.plan.map((f) => (f.estado === 'ya-esta' || f.estado === 'actualiza' ? { ...f, estado: 'nuevo', actual: null } : f))
+      : r.plan
+    ).map((f) => {
+      /* Al lado, el precio Mayorista: la X3 tiene que quedar ENTRE la góndola y la Mayorista. */
+      const fm = productosPorId.get(f.productoId) && filaMayorista(productosPorId.get(f.productoId));
+      const mayorista = fm?.precioFinalUnitario != null ? Number(fm.precioFinalUnitario) : null;
+      return { ...f, mayorista, mayoristaDesde: fm ? Number(fm.unidadesMinimas) || 0 : null, bajoMayorista: mayorista != null && f.precio != null && f.precio < mayorista - 0.005 };
+    });
+    setPlan(filas);
+    // Por defecto: lo que entra, le conviene al cliente (más barato que góndola) y no queda por debajo de la Mayorista.
+    setTildados(new Set(filas.filter((f) => (f.estado === 'nuevo' || f.estado === 'actualiza') && !f.noConviene && !f.bajoMayorista).map((f) => f.productoId)));
+    setConfirmando(false);
+  };
+
+  const entran = (plan ?? []).filter((f) => f.estado === 'nuevo' || f.estado === 'actualiza');
+  const elegidos = entran.filter((f) => tildados.has(f.productoId));
+  const caros = entran.filter((f) => f.noConviene);
+  const bajoMay = entran.filter((f) => f.bajoMayorista);
+  const pag = usePaginado(plan ?? [], 'agregar-por-marca', `${marcasSel.join('|')}|${markup}|${pisar}`);
+  const tildar = (ids, on) => {
+    setConfirmando(false);
+    setTildados((prev) => { const n = new Set(prev); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
+  };
+
+  const grabar = async () => {
+    if (!confirmando) { setConfirmando(true); return; }
+    if (enVuelo.current || !elegidos.length) return;
+    enVuelo.current = true;
+    setGuardando(true);
+    let destino = Number(listaId);
+    if (esNueva) {
+      const orden = Math.max(0, ...(catalogo.listas ?? []).map((l) => Number(l.orden) || 0)) + 10;
+      const c = await store.crearListaVenta({ modalidadId: Number(nueva.modalidadId), nombre: nueva.nombre.trim(), orden, activa: true });
+      if (!c.ok) { enVuelo.current = false; setGuardando(false); setConfirmando(false); toast(c.error || 'No se pudo crear la lista.', 'err'); return; }
+      destino = c.id;
+      setListaId(String(c.id));
+    }
+    const r = await store.agregarALista({
+      listaId: destino, productoIds: elegidos.map((f) => f.productoId), markup: mk, unidadesMinimas: min, pisar,
+    });
+    enVuelo.current = false;
+    setGuardando(false);
+    if (!r.ok) { setConfirmando(false); toast(r.error || 'No se pudo grabar.', 'err'); return; }
+    toast(`${r.lista}: ${num(r.agregados, 0)} agregado(s)${r.actualizados ? `, ${num(r.actualizados, 0)} actualizado(s)` : ''}.`, 'ok');
+    closeModal();
+  };
+
+  const footer = [
+    { texto: 'Cancelar', clase: 'btn-ghost', onClick: closeModal },
+    plan
+      ? {
+        texto: guardando ? 'Grabando…' : confirmando ? `Sí, grabar ${num(elegidos.length, 0)}` : `Agregar ${num(elegidos.length, 0)} producto(s)…`,
+        clase: 'btn-primary',
+        onClick: guardando || !elegidos.length ? () => {} : grabar,
+      }
+      : { texto: cargando ? 'Calculando…' : 'Ver productos', clase: 'btn-primary', onClick: cargando || !datosOk ? () => {} : verPlan },
+  ];
+
+  return (
+    <ModalShell title="Agregar productos por marca" subtitle="Un formato de venta para muchos productos de una vez" size="lg" onClose={closeModal} footer={footer}>
+      <div className={cx(s.callout, s.info)}>
+        Cada producto de las marcas elegidas queda en la lista con <strong>el markup que pongas</strong> y
+        {' '}<strong>desde cuántas unidades</strong> se vende a ese precio. En la caja funciona como la Mayorista:
+        al llegar a la cantidad, aparece el aviso y el cajero lo acepta. Antes de grabar ves cada precio.
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, margin: '12px 0' }}>
+        <div className={s.field}>
+          <label htmlFor="apm-lista">Lista</label>
+          <select id="apm-lista" value={listaId} onChange={(e) => { setListaId(e.target.value); invalidar(); }}>
+            <option value="">— Elegí la lista —</option>
+            {activas.map((l) => <option key={l.id} value={l.id}>{l.etiqueta || l.nombre}</option>)}
+            <option value="nueva">+ Crear una lista nueva</option>
+          </select>
+        </div>
+        {esNueva && (
+          <>
+            <div className={s.field}>
+              <label htmlFor="apm-nombre">Nombre de la lista nueva</label>
+              <input id="apm-nombre" value={nueva.nombre} maxLength={60} onChange={(e) => { setNueva({ ...nueva, nombre: e.target.value }); invalidar(); }} />
+            </div>
+            <div className={s.field}>
+              <label htmlFor="apm-modalidad">Modalidad</label>
+              <select id="apm-modalidad" value={nueva.modalidadId} onChange={(e) => { setNueva({ ...nueva, modalidadId: e.target.value }); invalidar(); }}>
+                {modalidades.filter((m) => m.activa !== false).map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+        <div className={s.field}>
+          <label htmlFor="apm-markup">Markup (%)</label>
+          <input id="apm-markup" type="number" min="0" step="0.5" placeholder="Ej.: 28" value={markup} onChange={(e) => { setMarkup(e.target.value); invalidar(); }} />
+        </div>
+        <div className={s.field}>
+          <label htmlFor="apm-minimo">Desde cuántas unidades</label>
+          <input id="apm-minimo" type="number" min="0" step="1" value={minimo} onChange={(e) => { setMinimo(e.target.value); invalidar(); }} />
+        </div>
+      </div>
+      {esNueva && (
+        <div className={s.hint} style={{ marginTop: -4 }}>
+          En Minorista se cobra con cualquier medio de pago; en Mayorista, con los medios que tenga configurados la Mayorista.
+          La lista nueva queda <strong>última en el orden de preferencia</strong>: si el ticket también llega a la Mayorista, gana la Mayorista.
+        </div>
+      )}
+
+      <div className={s['section-title']} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        Ayuda: marcas con precio Mayorista · {num(marcasMayorista.length, 0)}
+        <Btn small onClick={() => setVerAyuda((v) => !v)}>{verAyuda ? 'Ocultar' : 'Ver'}</Btn>
+      </div>
+      {verAyuda && (
+        <>
+          <div className={s.hint} style={{ marginTop: 0 }}>
+            Las marcas que tienen productos en la lista Mayorista, con su markup Mayorista para que elijas el de la X3
+            (tiene que quedar <strong>más bajo que la góndola y más alto que la Mayorista</strong>). El buscador de abajo también filtra esta tabla.
+          </div>
+          {faltanEnSel.length > 0 && (
+            <div style={{ margin: '4px 0 6px' }}>
+              <Btn small onClick={() => { setMarcasSel([...new Set([...marcasSel, ...faltanEnSel.map((x) => x.marca)])]); invalidar(); }}>
+                + Elegir {faltanEnSel.length === 1 ? 'esta marca' : `estas ${num(faltanEnSel.length, 0)} marcas`}{listaDestinoId ? ' (las que no están completas en la lista)' : ''}
+              </Btn>
+            </div>
+          )}
+          <Table
+            cols={[{ h: 'Marca' }, { h: 'Con Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }, ...(listaDestinoId ? [{ h: 'Ya en la lista', num: true }] : []), { h: '' }]}
+            pag={pagAyuda}
+            empty="Ninguna marca con precio Mayorista."
+          >
+            {pagAyuda.visibles.map((x) => {
+              const elegida = marcasSel.includes(x.marca);
+              return (
+                <tr key={x.marca}>
+                  <td><strong>{x.marca}</strong></td>
+                  <td className={s.num}>{num(x.con, 0)} <span className={s.muted}>de {num(x.total, 0)}</span></td>
+                  <td className={s.num}>
+                    {x.markupProm == null ? '—' : `${num(x.markupProm, 1)}%`}
+                    {x.markupMin != null && x.markupMin !== x.markupMax && <div className={s.muted} style={{ fontSize: 12 }}>{num(x.markupMin, 1)}% a {num(x.markupMax, 1)}%</div>}
+                  </td>
+                  <td className={s.num}>
+                    {x.minTipico ? `${num(x.minTipico, 0)} u.` : reglaMarca.get(norm(x.marca)) ? `${num(reglaMarca.get(norm(x.marca)), 0)} u. de la marca` : 'por bulto o monto'}
+                  </td>
+                  {listaDestinoId && <td className={s.num}>{x.yaEsta >= x.con ? <strong>todos</strong> : num(x.yaEsta, 0)}</td>}
+                  <td>
+                    {elegida
+                      ? <span className={s.muted}>elegida ✓</span>
+                      : <Btn small onClick={() => { setMarcasSel([...marcasSel, x.marca]); invalidar(); }}>+ Elegir</Btn>}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        </>
+      )}
+
+      <div className={s['section-title']}>Marcas · {num(marcasSel.length, 0)} elegida(s) · {num(productoIds.length, 0)} producto(s)</div>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '0 0 8px' }}>
+        <input id="apm-solo-mayorista" type="checkbox" checked={soloMayorista} onChange={(e) => { setSoloMayorista(e.target.checked); invalidar(); }} />
+        Solo los productos de esas marcas que tienen precio Mayorista
+      </label>
+      {marcasSel.length > 0 && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+          {marcasSel.map((m) => (
+            <span key={m} className={s.chip}>
+              {m} ({num(productosPorMarca.get(m)?.length ?? 0, 0)})
+              <button type="button" className={s.chipX} aria-label={`Quitar ${m}`} onClick={() => { setMarcasSel(marcasSel.filter((x) => x !== m)); invalidar(); }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <input id="apm-buscar-marca" type="search" placeholder="Buscar marca (filtra también la ayuda)…" value={qMarca} onChange={(e) => setQMarca(e.target.value)} style={{ width: '100%', marginBottom: 6 }} />
+      {qMarca.trim() !== '' && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+          {marcasOpciones.length
+            ? marcasOpciones.map((m) => (
+              <Btn key={m} small onClick={() => { setMarcasSel([...marcasSel, m]); setQMarca(''); invalidar(); }}>
+                + {m} ({num(productosPorMarca.get(m)?.length ?? 0, 0)})
+              </Btn>
+            ))
+            : <span className={s.muted}>Ninguna marca con ese nombre.</span>}
+        </div>
+      )}
+
+      {!esNueva && listaId && (
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+          <input id="apm-pisar" type="checkbox" checked={pisar} onChange={(e) => { setPisar(e.target.checked); invalidar(); }} />
+          Si un producto ya está en esta lista, cambiarle el markup y el mínimo por estos
+        </label>
+      )}
+
+      {plan && (
+        <>
+          <div className={s['section-title']}>
+            Vista previa · {num(elegidos.length, 0)} de {num(entran.length, 0)} tildado(s)
+          </div>
+          {caros.length > 0 && (
+            <div className={cx(s.callout, s.warn)}>
+              {num(caros.length, 0)} producto(s) quedarían <strong>igual o más caros que el precio de góndola</strong>:
+              en la caja nunca se aplicarían. Quedaron destildados; si igual los querés, tildalos.
+            </div>
+          )}
+          {bajoMay.length > 0 && (
+            <div className={cx(s.callout, s.warn)}>
+              {num(bajoMay.length, 0)} producto(s) quedarían <strong>más baratos que su precio Mayorista</strong>. Con eso, el que
+              lleva 3 paga menos que el que lleva el bulto (la Mayorista gana cuando llega a su mínimo). Quedaron destildados;
+              bajá el markup de esa marca o tildalos si es a propósito.
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>
+            <Btn small onClick={() => tildar(entran.map((f) => f.productoId), true)}>Todos</Btn>
+            <Btn small onClick={() => tildar(entran.map((f) => f.productoId), false)}>Ninguno</Btn>
+          </div>
+          <Table
+            cols={[{ h: '' }, { h: 'Producto' }, { h: 'Marca' }, { h: 'Góndola', num: true }, { h: `Desde ${num(min, 0)} u.`, num: true }, { h: 'Mayorista', num: true }, { h: 'Ahorro', num: true }, { h: 'Qué pasa' }]}
+            pag={pag}
+          >
+            {pag.visibles.map((f) => {
+              const entra = f.estado === 'nuevo' || f.estado === 'actualiza';
+              const ahorro = f.precio != null && f.mostrador ? ((f.mostrador - f.precio) / f.mostrador) * 100 : null;
+              return (
+                <tr key={f.productoId} className={!entra ? s.muted : undefined}>
+                  <td>
+                    {entra && (
+                      <input
+                        type="checkbox" aria-label={`Incluir ${f.nombre}`}
+                        checked={tildados.has(f.productoId)} onChange={(e) => tildar([f.productoId], e.target.checked)}
+                      />
+                    )}
+                  </td>
+                  <td>{f.nombre}</td>
+                  <td className={s.muted}>{f.marca}</td>
+                  <td className={s.num}>{f.mostrador != null ? money(f.mostrador) : '—'}</td>
+                  <td className={s.num}><strong>{f.precio != null ? money(f.precio) : '—'}</strong></td>
+                  <td className={s.num} style={f.bajoMayorista ? { color: 'var(--crm-color-danger, #b42318)' } : undefined}>
+                    {f.mayorista != null ? money(f.mayorista) : <span className={s.muted}>—</span>}
+                    {f.mayorista != null && f.mayoristaDesde > 0 && <div className={s.muted} style={{ fontSize: 12 }}>desde {num(f.mayoristaDesde, 0)} u.</div>}
+                  </td>
+                  <td className={s.num} style={f.noConviene ? { color: 'var(--crm-color-danger, #b42318)' } : undefined}>
+                    {ahorro != null ? `${num(ahorro, 1)}%` : '—'}
+                  </td>
+                  <td>{ESTADO[f.estado] ?? f.estado}{f.estado === 'ya-esta' && f.actual ? ` · ${num(f.actual.markup, 1)}% desde ${num(f.actual.unidadesMinimas, 0)} u.` : ''}</td>
+                </tr>
+              );
+            })}
+          </Table>
+          {confirmando && (
+            <div className={cx(s.callout, s.warn)} style={{ marginTop: 10 }}>
+              Se van a grabar <strong>{num(elegidos.length, 0)} producto(s)</strong> en
+              {' '}<strong>{esNueva ? `la lista nueva «${nueva.nombre.trim()}»` : (activas.find((l) => l.id === Number(listaId))?.etiqueta ?? 'la lista')}</strong>
+              {' '}al {num(mk, 1)}%, desde {num(min, 0)} unidades. Tocá «Sí, grabar» para confirmar.
+            </div>
+          )}
+        </>
+      )}
+    </ModalShell>
+  );
+}

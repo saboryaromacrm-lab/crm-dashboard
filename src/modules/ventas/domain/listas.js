@@ -238,6 +238,9 @@ export function sugerenciaMayorista(renglones, preciosDe, ctx) {
     items.push({
       uid: r.uid, nombre: r.nombre, detalle: r.detalle, cantidad: r.cantidad,
       lista: c.lista.etiqueta || c.lista.nombre, modalidad: c.lista.modalidad || '',
+      /* Solo la modalidad mayorista se paga con sus medios (`restriccionMayorista`):
+       * una lista minorista «de a 3» (15/12/2026) se cobra con cualquiera. */
+      esMayorista: ctx.modalidadMayorista != null && c.lista.modalidadId === ctx.modalidadMayorista,
       origen: c.origen, motivo: c.detalle, ahorro: Math.round(ahorro * 100) / 100,
       reemplaza: pierde ? r.oferta : '',
     });
@@ -247,6 +250,7 @@ export function sugerenciaMayorista(renglones, preciosDe, ctx) {
     renglones: items,
     ahorro: Math.round(items.reduce((a, i) => a + i.ahorro, 0) * 100) / 100,
     modalidad: [...new Set(items.map((i) => i.modalidad).filter(Boolean))].join(' / ') || 'otra lista',
+    conMediosMayorista: items.some((i) => i.esMayorista),
   };
 }
 
