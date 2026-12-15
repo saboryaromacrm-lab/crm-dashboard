@@ -879,3 +879,72 @@
 .vueltoTransfMonto { display: grid; justify-items: end; font-size: 12px; color: var(--crm-color-text-muted); }
 .vueltoTransfMonto strong { font-size: 20px; color: var(--crm-color-text); font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .vueltoTransfFila { grid-template-columns: 1fr; } .vueltoTransfMonto { justify-items: start; } }
+
+/*
+ * EL AVISO DE LA ESPECIAL X3 (15/12/2026, pedido de Lucas: «que el cajero lo
+ * pueda ver BIEN y entender»). A diferencia del empujón —una franja tenue— este
+ * es una orden de mostrador: título en mayúsculas, el porcentaje en una
+ * pastilla y el precio grande, para leerlo de parado con el cliente enfrente.
+ * Naranja mientras hay que ofrecer; verde cuando ya llegó y falta aplicarlo.
+ */
+.avisoX3 {
+  --x3: var(--crm-color-warning, #c2410c);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--crm-radius-md);
+  background: color-mix(in srgb, var(--x3) 13%, var(--crm-color-surface));
+  border: 2px solid color-mix(in srgb, var(--x3) 55%, transparent);
+  animation: empujon-entra 0.28s ease-out;
+}
+.avisoX3Listo { --x3: var(--crm-color-success, #15803d); }
+.avisoX3Cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.avisoX3Titulo {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: color-mix(in srgb, var(--x3) 80%, var(--crm-color-text));
+}
+.avisoX3Pct {
+  font-size: 14px;
+  font-weight: 800;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--x3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.avisoX3Cuerpo {
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--crm-color-text);
+}
+.avisoX3Cuerpo s { color: var(--crm-color-text-secondary); }
+.avisoX3Precio {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--x3) 75%, var(--crm-color-text));
+}
+.avisoX3Pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.avisoX3Productos {
+  font-size: 12.5px;
+  color: var(--crm-color-text-secondary);
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avisoX3 { animation: none; }
+}

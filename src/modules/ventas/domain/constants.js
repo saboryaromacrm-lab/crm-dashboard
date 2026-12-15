@@ -259,7 +259,7 @@ export const ORIGEN_LISTA = {
   },
   auto: {
     label: 'Por cantidad del producto', corto: 'Cantidad', pill: 'est-recibida',
-    ayuda: 'El ticket llegó al mínimo de unidades que ese producto pide para esta lista.',
+    ayuda: 'El ticket llegó al mínimo de unidades que pide esta lista (en la ESPECIAL X3 se suman los sabores de la misma marca y el mismo precio).',
   },
   marca: {
     label: 'Por regla de marca', corto: 'Marca', pill: 'est-recibida',

@@ -199,7 +199,9 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
     let destino = Number(listaId);
     if (esNueva) {
       const orden = Math.max(0, ...(catalogo.listas ?? []).map((l) => Number(l.orden) || 0)) + 10;
-      const c = await store.crearListaVenta({ modalidadId: Number(nueva.modalidadId), nombre: nueva.nombre.trim(), orden, activa: true });
+      /* La ESPECIAL X3 nace combinando sabores (0260): misma marca y mismo precio suman. */
+      const esX3 = modoX3 || norm(nueva.nombre) === norm(NOMBRE_X3);
+      const c = await store.crearListaVenta({ modalidadId: Number(nueva.modalidadId), nombre: nueva.nombre.trim(), orden, activa: true, combinaMarca: esX3 });
       if (!c.ok) { enVuelo.current = false; setGuardando(false); setConfirmando(false); toast(c.error || 'No se pudo crear la lista.', 'err'); return; }
       destino = c.id;
       setListaId(String(c.id));

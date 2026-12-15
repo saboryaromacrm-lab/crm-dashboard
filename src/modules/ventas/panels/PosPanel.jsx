@@ -13,7 +13,7 @@ import {
   totalesTicket, ultimoArticulo, unidadesDeLista,
 } from '../domain/pos.js';
 import {
-  catalogoDeSucursal, contextoResolucion, faltantesMayorista, indicePrecios, restriccionMayorista, sugerenciaMayorista,
+  avisosEspecialX3, catalogoDeSucursal, contextoResolucion, faltantesMayorista, indicePrecios, restriccionMayorista, sugerenciaMayorista,
 } from '../domain/listas.js';
 
 /** Los orígenes de una puerta al mayorista: para avisar cuando un renglón vuelve a minorista. */
@@ -1242,6 +1242,26 @@ export function PosPanel() {
     () => faltantesMayorista(ticket.renglones, preciosDe, ctxMayorista),
     [ticket.renglones, preciosDe, ctxMayorista],
   );
+  /*
+   * EL AVISO DE LA ESPECIAL X3 (15/12/2026, pedido de Lucas): con 1 unidad,
+   * «ofrecé: llevando 3 le queda un 15% menos»; con 2, «por $881 más se lleva
+   * la tercera»; con 3, «aplicá la X3». «Ya lo ofrecí» lo esconde hasta que
+   * cambie la cantidad de ese grupo (si el cliente agrega, vuelve con la cuenta
+   * nueva).
+   */
+  const avisosX3Todos = useMemo(
+    () => avisosEspecialX3(ticket.renglones, preciosDe, ctxMayorista),
+    [ticket.renglones, preciosDe, ctxMayorista],
+  );
+  const [x3Ofrecidos, setX3Ofrecidos] = useState(() => new Set());
+  const claveOfrecido = (a) => `${activaId}|${a.clave}|${a.llevadas}`;
+  /* Con el precio especial ya aceptado, lo que llega solo pasa solo: un «listo»
+   * que quedó afuera es porque otra cosa le sale más barata (la promo de góndola). */
+  const avisosX3 = avisosX3Todos
+    .filter((a) => !x3Ofrecidos.has(claveOfrecido(a)) && !(a.estado === 'listo' && ticket.mayoristaAplicado))
+    .slice(0, 2);
+  const yaOfreciX3 = (a) => setX3Ofrecidos((prev) => new Set(prev).add(claveOfrecido(a)));
+
   /** La promo por cantidad a la que le falta poco (sin las que el cajero sacó de este ticket). */
   const cercaPromo = useMemo(
     () => faltantesPromoCantidad(
@@ -1953,6 +1973,41 @@ export function PosPanel() {
               En ese lugar va ahora lo único que este punto de la pantalla
               puede aportar de verdad: algo que el cajero todavía PUEDE HACER.
             */}
+            {avisosX3.map((a) => (
+              <div key={a.clave} className={cx(p.avisoX3, a.estado === 'listo' && p.avisoX3Listo)} role="status">
+                <div className={p.avisoX3Cabeza}>
+                  <span className={p.avisoX3Titulo}>
+                    {a.estado === 'listo' ? 'YA LLEVA ' + a.unidades + ': APLICÁ LA ESPECIAL X3'
+                      : a.estado === 'casi' ? '¡LE FALTA 1! OFRECÉ LA ' + a.minimo + 'ª'
+                        : 'OFRECÉ AL CLIENTE LA ESPECIAL X3'}
+                  </span>
+                  <span className={p.avisoX3Pct}>AHORRA {a.porcentaje}%</span>
+                </div>
+                <div className={p.avisoX3Cuerpo}>
+                  {a.estado === 'ofrecer' && (
+                    <>Llevando <strong>{a.minimo}</strong>{a.combina && a.marca ? <> de {a.marca} (puede combinar sabores)</> : null},
+                      cada una sale <strong className={p.avisoX3Precio}>{money(a.precioX3)}</strong> en vez de <s>{money(a.gondola)}</s>.
+                      {' '}En las {a.minimo} ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>).</>
+                  )}
+                  {a.estado === 'casi' && (
+                    <>Por solo <strong className={p.avisoX3Precio}>{money(a.extra)}</strong> más se lleva la {a.minimo}ª
+                      {a.combina && a.marca ? <> (otro sabor de {a.marca} también vale)</> : null}.
+                      {' '}Paga <strong>{money(a.pagaConX3)}</strong> por las {a.minimo} en vez de <s>{money(a.pagaSinX3)}</s>: ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>).</>
+                  )}
+                  {a.estado === 'listo' && (
+                    <>Cada una a <strong className={p.avisoX3Precio}>{money(a.precioX3)}</strong> en vez de <s>{money(a.gondola)}</s>: el cliente ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>).</>
+                  )}
+                </div>
+                <div className={p.avisoX3Pie}>
+                  <span className={p.avisoX3Productos}>
+                    {a.nombres.slice(0, 3).join(' · ')}{a.nombres.length > 3 ? ` y ${a.nombres.length - 3} más` : ''} — lleva {num(a.llevadas)}
+                  </span>
+                  {a.estado === 'listo'
+                    ? <Btn variant="btn-primary" small onClick={() => aplicarMayorista(true)}>Aplicar X3</Btn>
+                    : <Btn variant="btn-ghost" small onClick={() => yaOfreciX3(a)}>Ya lo ofrecí</Btn>}
+                </div>
+              </div>
+            ))}
             {empujon && (
               <div className={p.empujon}>
                 <span className={p.empujonTexto}>
@@ -1971,7 +2026,7 @@ export function PosPanel() {
             {faltantes.length > 0 && (
               <div className={p.empujon}>
                 <span className={p.empujonTexto}>
-                  Cerca del precio <strong>mayorista</strong>:
+                  Cerca de un <strong>precio mejor</strong>:
                 </span>
                 {faltantes.map((f) => (
                   <span key={f} className={p.empujonTexto}>· {f}</span>
@@ -2130,7 +2185,7 @@ export function PosPanel() {
                   {sugerencia.renglones.slice(0, 4).map((r) => (
                     <li key={r.uid}>
                       {r.nombre} × {num(r.cantidad)} → {r.lista}
-                      <span className={s.muted}> · {ORIGEN_LISTA[r.origen]?.label?.toLowerCase() || r.motivo}</span>
+                      <span className={s.muted}> · {/combinadas/.test(r.motivo || '') ? 'sabores combinados' : (ORIGEN_LISTA[r.origen]?.label?.toLowerCase() || r.motivo)}</span>
                       {r.reemplaza && <span className={s.muted}> · sale más barato que la promo «{r.reemplaza}» y la reemplaza</span>}
                     </li>
                   ))}

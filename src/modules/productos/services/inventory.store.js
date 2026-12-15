@@ -1636,6 +1636,8 @@ const agregarALista = (o) => _mutate(() => httpClient.post('/productos/agregar-a
 const quitarDeLista = (o) => _mutate(() => httpClient.post('/productos/quitar-de-lista', o));
 /** Una lista nueva al FINAL del orden de preferencia (así no le gana a la Mayorista). */
 const crearListaVenta = (o) => _mutate(() => httpClient.post('/listas', o));
+/** Editar una lista (la PATCH pide todo: nombre, orden, activa; 0260 suma `combinaMarca`). */
+const editarListaVenta = (id, o) => _mutate(() => httpClient.patch(`/listas/${id}`, o));
 
 /**
  * ELIMINAR LISTAS VACÍAS (30/9/2026, Listas de precios). De a una en el
@@ -1708,7 +1710,7 @@ export const inventoryStore = {
   datosBajos, refrescarBajos, refrescarBajosCoffit, analisisBajos, bajosRojos, guardarStockMinimo,
   crearProducto, editarProducto, eliminarProducto, cambiarEstadoProducto, cambiarControlStock,
   sugerenciasArchivado, archivarLote, bajaLote, clasificarLote,
-  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, simularAgregarALista, agregarALista, quitarDeLista, crearListaVenta, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
+  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, simularAgregarALista, agregarALista, quitarDeLista, crearListaVenta, editarListaVenta, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
   crearCatalogo, editarCatalogo, eliminarCatalogo, fusionarCatalogo, siguienteCodigo, siguienteEan,
   crearProveedor, editarProveedor, eliminarProveedor,
   percepcionesProveedor, guardarPercepcionesProveedor,

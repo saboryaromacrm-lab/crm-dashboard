@@ -28,7 +28,7 @@ const OPC_VOLUMEN = [['l', 'por litro'], ['100ml', 'por 100 ml'], ['ml', 'por ml
 const TIPO_DOC = { factura: 'Factura', liquidacion: 'Liquidación', remito: 'Remito' };
 const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const nroDoc = (c) => `${TIPO_DOC[c.tipo] ?? c.tipo}${c.tipo === 'remito' ? '' : ` ${c.letra}`} ${c.numero}`;
-const fmtContenido = (n, u) => `${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 })} ${u === 'l' ? 'L' : u}`;
+const fmtContenido = (n, u) => `${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 })} ${u === 'l' ? 'L' : u === 'u' ? 'unid.' : u}`;
 
 /** Las opciones de «costo por» que tienen sentido para ese producto y ese contenido. */
 /** El valor del filtro para los ingredientes sin ninguna compra con precio. */
@@ -36,8 +36,26 @@ const SIN_COMPRA = '__sin_compra__';
 
 function opcionesCosto(tipo, contenidoUnidad) {
   if (tipo === 'granel') return OPC_MASA;
+  /* El envase trae UNIDADES (el maple de 30 huevos): el costo va por unidad o por docena. */
+  if (contenidoUnidad === 'u') return [['u', 'por unidad'], ['doc', 'por docena']];
   const liquido = contenidoUnidad === 'ml' || contenidoUnidad === 'l';
   return [...(liquido ? OPC_VOLUMEN : OPC_MASA), ['u', 'por unidad (sin convertir)'], ['doc', 'por docena']];
+}
+
+/*
+ * El MISMO cálculo que el servidor (`convertir` en ingredientes.module.ts), para
+ * mostrar en el formulario lo que va a ir a CoffitCost antes de guardar.
+ */
+const BASE_G = { g: 1, kg: 1000, ml: 1, l: 1000, '100g': 100, '100ml': 100 };
+function convertirCosto(costoBase, tipo, { contenido, contenidoUnidad, unidadCosto }, kgPorUnidad = null) {
+  if (!(Number(costoBase) > 0)) return null;
+  const porEnvase = contenidoUnidad === 'u' && Number(contenido) > 0 ? Number(contenido) : 1;
+  if (unidadCosto === 'u') return tipo === 'granel' ? null : costoBase / porEnvase;
+  if (unidadCosto === 'doc') return tipo === 'granel' ? null : (costoBase / porEnvase) * 12;
+  const masa = ['g', 'kg', '100g'].includes(unidadCosto);
+  const pesoReal = tipo !== 'granel' && masa && Number(kgPorUnidad) > 0 ? Number(kgPorUnidad) * 1000 : 0;
+  const gramos = tipo === 'granel' ? 1000 : pesoReal || (Number(contenido) || 0) * (BASE_G[contenidoUnidad] ?? 0);
+  return gramos > 0 ? (costoBase / gramos) * BASE_G[unidadCosto] : null;
 }
 
 function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
@@ -58,6 +76,7 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
   const guardar = async () => {
     setError('');
     if (!prod) { setError('Elegí el producto.'); return; }
+    if (!granel && contUnidad === 'u' && !(Number(contenido) > 0)) { setError('Poné cuántas unidades trae el envase (por ejemplo 30 en un maple de huevos).'); return; }
     if (!granel && unidadValida !== 'u' && unidadValida !== 'doc' && !(Number(contenido) > 0)) { setError('Poné cuánto trae el envase (por ejemplo 200 g o 1 L).'); return; }
     if (guardando) return;
     setGuardando(true);
@@ -99,8 +118,14 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
                 <input type="number" min="0" step="any" value={contenido} onChange={(e) => setContenido(e.target.value)} placeholder="200" style={{ width: 110 }} aria-label="Contenido del envase" />
                 <select value={contUnidad} onChange={(e) => setContUnidad(e.target.value)} aria-label="Unidad del contenido">
                   <option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">L</option>
+                  <option value="u">unidades</option>
                 </select>
               </div>
+              {contUnidad === 'u' && Number(contenido) > 0 && (
+                <div className={s.hint} style={{ margin: '4px 0 0' }}>
+                  El costo se divide por {Number(contenido).toLocaleString('es-AR')}: a CoffitCost va lo que sale cada unidad.
+                </div>
+              )}
             </div>
           )}
           <div className={s.field}>
@@ -120,6 +145,29 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
           </div>
         </div>
       )}
+      {prod && inicial?.costoBase > 0 && (() => {
+        const va = convertirCosto(inicial.costoBase, prod.tipo, { contenido: Number(contenido) || null, contenidoUnidad: contUnidad, unidadCosto: unidadValida }, inicial.kgPorUnidad);
+        /* EL HUEVO, NO EL MAPLE (15/12/2026): si la compra ya vino por unidad suelta en bultos
+         * de N y acá se pone «N unidades», se dividiría dos veces. */
+        const yaPorUnidad = !granel && contUnidad === 'u' && Number(inicial.ultimoPorBulto) > 1
+          && Number(inicial.ultimoPorBulto) === Number(contenido);
+        return (
+          <>
+            <div className={cx(s.callout)} style={{ margin: 0 }}>
+              Última compra: <strong>{money(inicial.costoBase)}</strong> {granel ? 'por kg' : 'por unidad del producto'}
+              {inicial.ultimaCantidad ? <> ({Number(inicial.ultimaCantidad).toLocaleString('es-AR')} u{inicial.ultimoPorBulto ? `, en bultos de ${inicial.ultimoPorBulto}` : ''})</> : null}.
+              {' '}A CoffitCost va: <strong>{va != null ? `${money(va)} por ${ETIQUETA_COSTO[unidadValida] ?? unidadValida}` : '— (falta lo que trae el envase)'}</strong>.
+            </div>
+            {yaPorUnidad && (
+              <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
+                Ojo: este producto ya se compra <strong>por unidad suelta</strong> ({Number(inicial.ultimaCantidad).toLocaleString('es-AR')} u en bultos de {inicial.ultimoPorBulto}):
+                los {money(inicial.costoBase)} ya son lo que sale <strong>cada una</strong>. Si ponés «{contenido} unidades» se divide otra vez y manda {money(va)}.
+                Dejá el envase en <strong>1 unidad</strong> y el costo «por unidad».
+              </div>
+            )}
+          </>
+        );
+      })()}
       {error && <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Btn small onClick={onCancelar} disabled={guardando}>Cancelar</Btn>

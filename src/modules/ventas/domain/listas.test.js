@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  agregadosTicket, calificacion, catalogoDeSucursal, contextoResolucion, faltantesMayorista, reglasDeMarcaCumplidas,
+  agregadosTicket, avisosEspecialX3, calificacion, catalogoDeSucursal, contextoResolucion, faltantesMayorista, reglasDeMarcaCumplidas,
   resolverRenglon, restriccionMayorista, sugerenciaMayorista, totalPiso,
 } from './listas.js';
 
@@ -198,7 +198,7 @@ test('faltantesMayorista: bultos y marcas pasada la mitad, los más cercanos pri
   const f = faltantesMayorista(renglones, () => sinMinimo, ctxDe(renglones, { aplicado: false }));
   assert.deepEqual(f, ['Coca 2L: faltan 3 para el bulto de 12']);
   const surtido = [{ key: 'a', productoId: 5, marcaId: 7, cantidad: 15, nombre: 'Coca 2L' }];
-  assert.deepEqual(faltantesMayorista(surtido, () => sinMinimo, ctxDe(surtido, { aplicado: false })), ['Coca-Cola: faltan 5 unidades de la marca']);
+  assert.deepEqual(faltantesMayorista(surtido, () => sinMinimo, ctxDe(surtido, { aplicado: false })), ['Coca-Cola: faltan 5 unidades de la marca para el mayorista']);
 });
 
 test('restriccionMayorista: por la MODALIDAD de la lista puesta, llegue como llegue', () => {
@@ -238,4 +238,57 @@ test('catalogoDeSucursal: sin mayorista, la caja no ve la modalidad, sus listas 
   assert.equal(catalogoDeSucursal({ ...cat, vendeMayorista: true }).listas.length, 3);
   const viejo = { ...cat }; delete viejo.vendeMayorista;
   assert.equal(catalogoDeSucursal(viejo), viejo);
+});
+
+/* 0260 (15/12/2026): la ESPECIAL X3 combina sabores de la misma marca con el mismo precio. */
+test('X3 que combina: misma marca y mismo precio suman; otro precio u otra marca no', () => {
+  const cat = { ...catalogo, listas: [...catalogo.listas, { listaId: 7, modalidadId: 10, esBase: false, nombre: 'ESPECIAL X3', etiqueta: 'Minorista 7', modalidad: 'Minorista', combinaMarca: true }] };
+  const fila = (x3) => [{ listaId: 2, precio: 80, precioFinal: 96.8, unidadesMinimas: 12 }, { listaId: 1, precio: 100, precioFinal: 121 }, { listaId: 7, precio: x3, precioFinal: Math.round(x3 * 121) / 100, unidadesMinimas: 3 }];
+  const precios = new Map([['orig', fila(90)], ['zero', fila(90)], ['grande', fila(95)], ['otra', fila(90)]]);
+  const r = (key, productoId, marcaId, cantidad) => ({ uid: key, key, productoId, marcaId, cantidad, iva: 21, precioLista: 100, listaId: 1, nombre: key, marca: 'COCA' });
+  const ren = [r('orig', 1, 9, 2), r('zero', 2, 9, 1), r('grande', 3, 9, 2), r('otra', 4, 8, 2)];
+  const ctx = contextoResolucion({ catalogo: cat, cliente: null, renglones: ren, aplicado: true, precios });
+  const q = (key) => calificacion(ren.find((x) => x.key === key), precios.get(key), ctx);
+  assert.equal(q('orig')?.lista.listaId, 7, '2 Original + 1 Zero = 3');
+  assert.equal(q('zero')?.lista.listaId, 7);
+  assert.match(q('zero').detalle, /combinadas/);
+  assert.equal(q('grande'), null, 'la de otro precio no suma con ellas (lleva 2)');
+  assert.equal(q('otra'), null, 'otra marca no suma');
+
+  /* Sin la marca de combinar, cada producto por su cuenta (lo de siempre). */
+  const sin = { ...cat, listas: cat.listas.map((l) => (l.listaId === 7 ? { ...l, combinaMarca: false } : l)) };
+  const ctx2 = contextoResolucion({ catalogo: sin, cliente: null, renglones: ren, aplicado: true, precios });
+  assert.equal(calificacion(ren[0], precios.get('orig'), ctx2), null);
+
+  /* El aviso al cajero: el grupo Original+Zero ya llegó; a «grande» (2 de 3) le falta 1; «otra» igual. */
+  const av = avisosEspecialX3(ren, (k) => precios.get(k), ctx);
+  const combinado = av.find((a) => a.nombres.includes('orig'));
+  assert.equal(combinado.estado, 'listo');
+  assert.deepEqual(combinado.nombres, ['orig', 'zero']);
+  const grande = av.find((a) => a.nombres.includes('grande'));
+  assert.equal(grande.estado, 'casi');
+  assert.equal(grande.falta, 1);
+  /* góndola 121 c/u, X3 114,95: 2 hoy = 242; 3 con X3 = 344,85 → la tercera le sale 102,85; ahorra 18,15. */
+  assert.equal(grande.pagaConX3, 344.85);
+  assert.equal(grande.extra, 102.85);
+  assert.equal(grande.ahorro, 18.15);
+  assert.equal(grande.porcentaje, 5);
+  assert.equal(av[0].estado, 'listo', 'lo que ya se puede aplicar va primero');
+});
+
+test('aviso X3: con 1 unidad se ofrece; aplicada no se avisa; más cara que la góndola tampoco', () => {
+  const cat = { ...catalogo, listas: [...catalogo.listas, { listaId: 7, modalidadId: 10, esBase: false, nombre: 'ESPECIAL X3', etiqueta: 'Minorista 7', combinaMarca: true }] };
+  const fila = (x3f) => [{ listaId: 1, precio: 100, precioFinal: 1613 }, { listaId: 7, precio: 90, precioFinal: x3f, unidadesMinimas: 3 }];
+  const precios = new Map([['a', fila(1369)], ['b', fila(1700)]]);
+  const r = (key, cantidad, listaId = 1) => ({ uid: key, key, productoId: key === 'a' ? 1 : 2, marcaId: key === 'a' ? 9 : 8, cantidad, listaId, nombre: key, marca: 'CC' });
+  const ctxDe = (ren) => contextoResolucion({ catalogo: cat, cliente: null, renglones: ren, precios });
+  const uno = [r('a', 1), r('b', 1)];
+  const av = avisosEspecialX3(uno, (k) => precios.get(k), ctxDe(uno));
+  assert.equal(av.length, 1, 'la X3 más cara que la góndola no se ofrece');
+  assert.equal(av[0].estado, 'ofrecer');
+  assert.equal(av[0].falta, 2);
+  assert.equal(av[0].porcentaje, 15);
+  assert.equal(av[0].ahorro, 732);
+  const aplicada = [r('a', 3, 7)];
+  assert.equal(avisosEspecialX3(aplicada, (k) => precios.get(k), ctxDe(aplicada)).length, 0);
 });

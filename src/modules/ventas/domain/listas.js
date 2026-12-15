@@ -89,6 +89,31 @@ export function reglasDeMarcaCumplidas(reglas, agregados) {
   return porMarca;
 }
 
+/**
+ * LAS LISTAS QUE COMBINAN (0260, la ESPECIAL X3, 15/12/2026, Lucas: «que se
+ * pueda combinar siempre y cuando el precio de lista es el mismo»): el mínimo se
+ * cuenta entre los renglones de la MISMA MARCA con el MISMO PRECIO final en esa
+ * lista — 2 Coca Original + 1 Zero = 3. Sin marca, cuenta el producto solo.
+ * Misma clave que el servidor (`validarItems`): precio redondeado a centavos.
+ */
+export const claveGrupo = (listaId, productoId, marcaId, precioFinal) =>
+  `${listaId}|${marcaId ? `m${marcaId}` : `p${productoId}`}|${Math.round((Number(precioFinal) || 0) * 100) / 100}`;
+
+function gruposQueCombinan(renglones, precios, porLista) {
+  const m = new Map();
+  if (!precios) return m;
+  for (const r of renglones) {
+    const c = Number(r.cantidad) || 0;
+    if (!(c > 0)) continue;
+    for (const p of precios.get(r.key) ?? []) {
+      if (!porLista.get(p.listaId)?.combinaMarca) continue;
+      const k = claveGrupo(p.listaId, r.productoId, r.marcaId, p.precioFinal);
+      m.set(k, (m.get(k) ?? 0) + c);
+    }
+  }
+  return m;
+}
+
 /** El precio de MOSTRADOR de un artículo: el de la lista base o, sin ella, el último. */
 function pisoDe(precios, porLista) {
   if (!precios?.length) return null;
@@ -128,6 +153,8 @@ export function contextoResolucion({ catalogo, cliente, renglones, aplicado = fa
   const total = precios ? totalPiso(renglones, precios, porLista) : 0;
   return {
     agregados,
+    /** Unidades por marca + precio en las listas que combinan (la X3). */
+    porGrupo: gruposQueCombinan(renglones, precios, porLista),
     reglasMarca: catalogo?.reglasMarca ?? [],
     /** Por MARCA: alcanza solo a los renglones de esa marca. */
     porMarca: reglasDeMarcaCumplidas(catalogo?.reglasMarca, agregados),
@@ -182,7 +209,11 @@ export function calificacion(renglon, precios, ctx) {
 
     // 2 — Mínimo de unidades de este producto.
     const min = Number(p.unidadesMinimas) || 0;
-    if (min > 0 && llevadas + 1e-9 >= min) return con('auto', `${llevadas} u. ≥ ${min}`);
+    if (min > 0 && lista.combinaMarca) {
+      const k = claveGrupo(p.listaId, renglon.productoId, renglon.marcaId, p.precioFinal);
+      const grupo = ctx.porGrupo?.get(k) ?? llevadas;
+      if (grupo + 1e-9 >= min) return con('auto', grupo > llevadas ? `${grupo} u. combinadas ≥ ${min}` : `${llevadas} u. ≥ ${min}`);
+    } else if (min > 0 && llevadas + 1e-9 >= min) return con('auto', `${llevadas} u. ≥ ${min}`);
 
     // 3 — Regla de marca. Solo si la regla es de LA MARCA DE ESTE RENGLÓN.
     const regla = misReglas?.get(lista.modalidadId);
@@ -281,7 +312,7 @@ export function faltantesMayorista(renglones, preciosDe, ctx, max = 3) {
     const llevadas = ctx.agregados.porMarca.get(regla.marcaId) ?? 0;
     const min = Number(regla.unidadesMinimas) || 0;
     if (!(min > 0) || llevadas + 1e-9 < min / 2 || llevadas >= min) continue;
-    out.push({ texto: `${regla.marca}: faltan ${min - llevadas} unidades de la marca`, falta: (min - llevadas) / min });
+    out.push({ texto: `${regla.marca}: faltan ${min - llevadas} unidades de la marca para el mayorista`, falta: (min - llevadas) / min });
   }
   return out.sort((a, b) => a.falta - b.falta).slice(0, max).map((x) => x.texto);
 }
@@ -347,4 +378,79 @@ export function indicePrecios(items) {
   const m = new Map();
   for (const i of items) m.set(i.key, i.precios || []);
   return m;
+}
+
+
+/**
+ * EL AVISO DE LA ESPECIAL X3 PARA EL CAJERO (15/12/2026, pedido de Lucas: «cuando
+ * se ficha un producto que está en la X3, que salga OFRECER AL CLIENTE X3, le
+ * queda un X% de descuento; y cuando ficha 2, que llevando uno más paga mucho
+ * menos»). Un aviso por GRUPO (misma marca + mismo precio X3 si la lista
+ * combina; si no, el producto solo), en tres momentos:
+ *
+ *   'ofrecer'  lleva menos de lo que falta para 1: «llevando 3, cada una $X (15% menos)»
+ *   'casi'     le falta UNA: «por $881 más se lleva la tercera; ahorra $732»
+ *   'listo'    ya llegó y todavía no se aplicó: «aplicá la X3»
+ *
+ * Una vez aplicada (todos los renglones del grupo ya cobran la X3) no se avisa
+ * más: lo dice la tabla. Tampoco si la X3 no es más barata que la góndola.
+ * Los importes son FINALES (con IVA): lo que el cajero le dice al cliente.
+ */
+const normNombre = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+export const esListaX3 = (l) => !!l && (!!l.combinaMarca || normNombre(l.nombre) === 'especial x3');
+
+export function avisosEspecialX3(renglones, preciosDe, ctx) {
+  const grupos = new Map();
+  for (const r of renglones ?? []) {
+    const c = Number(r.cantidad) || 0;
+    if (!(c > 0)) continue;
+    const precios = preciosDe(r.key) ?? [];
+    const piso = pisoDe(precios, ctx.porLista);
+    const gondola = Number(piso?.precioFinal) || 0;
+    for (const p of precios) {
+      const lista = ctx.porLista.get(p.listaId);
+      const min = Number(p.unidadesMinimas) || 0;
+      const x3 = Number(p.precioFinal) || 0;
+      if (!esListaX3(lista) || !(min > 1) || p === piso) continue;
+      if (!(x3 > 0) || !(gondola > 0) || x3 >= gondola - 0.009) continue;
+      const clave = lista.combinaMarca
+        ? claveGrupo(p.listaId, r.productoId, r.marcaId, x3)
+        : `${p.listaId}|p${r.productoId}|${Math.round(x3 * 100) / 100}`;
+      const g = grupos.get(clave) ?? {
+        clave, listaId: p.listaId, lista: lista.nombre || lista.etiqueta, combina: !!lista.combinaMarca,
+        marca: r.marca || '', minimo: min, precioX3: x3, llevadas: 0, pagaAhora: 0,
+        nombres: [], gondolaRef: gondola, cantRef: 0, aplicados: 0, renglones: 0,
+      };
+      g.llevadas += c;
+      g.pagaAhora += c * gondola;
+      g.renglones += 1;
+      if (r.listaId === p.listaId) g.aplicados += 1;
+      if (!g.nombres.includes(r.nombre)) g.nombres.push(r.nombre);
+      if (c > g.cantRef) { g.cantRef = c; g.gondolaRef = gondola; }
+      grupos.set(clave, g);
+    }
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const out = [];
+  for (const g of grupos.values()) {
+    if (g.aplicados === g.renglones) continue;          // ya cobra la X3: lo dice la tabla
+    const falta = Math.max(0, Math.ceil(g.minimo - g.llevadas - 1e-9));
+    const unidades = falta > 0 ? g.minimo : g.llevadas;
+    const pagaConX3 = r2(unidades * g.precioX3);
+    const pagaSinX3 = r2(g.pagaAhora + falta * g.gondolaRef);
+    out.push({
+      clave: g.clave, listaId: g.listaId, lista: g.lista, combina: g.combina, marca: g.marca,
+      nombres: g.nombres, llevadas: g.llevadas, minimo: g.minimo, falta,
+      estado: falta === 0 ? 'listo' : falta === 1 ? 'casi' : 'ofrecer',
+      precioX3: g.precioX3, gondola: g.gondolaRef,
+      /* El % del AHORRO sobre lo que pagaría sin la X3: el mismo número que los pesos que se muestran. */
+      porcentaje: pagaSinX3 > 0 ? Math.round(((pagaSinX3 - pagaConX3) / pagaSinX3) * 100) : 0,
+      unidades, pagaConX3, pagaSinX3,
+      ahorro: r2(pagaSinX3 - pagaConX3),
+      /** Lo que paga DE MÁS por llevarse las que faltan: «por $881 más se lleva la tercera». */
+      extra: r2(pagaConX3 - g.pagaAhora),
+    });
+  }
+  const orden = { listo: 0, casi: 1, ofrecer: 2 };
+  return out.sort((a, b) => orden[a.estado] - orden[b.estado] || b.ahorro - a.ahorro);
 }

@@ -95,6 +95,17 @@ export function EspecialX3Panel() {
   }, [vigentes]);
 
   const agregar = () => openModal('agregarPorMarca', { modoX3: true });
+  const [cambiandoComb, setCambiandoComb] = useState(false);
+  /** Combinar sabores (0260): el mínimo se cuenta por marca + mismo precio X3. */
+  const cambiarCombina = async (on) => {
+    setCambiandoComb(true);
+    const r = await store.editarListaVenta(x3.id, {
+      modalidadId: x3.modalidadId, nombre: x3.nombre, orden: x3.orden, activa: x3.activa !== false, combinaMarca: on,
+    });
+    setCambiandoComb(false);
+    if (!r.ok) { toast(r.error || 'No se pudo cambiar.', 'err'); return; }
+    toast(on ? 'Ahora se combinan sabores: misma marca y mismo precio suman para las 3.' : 'Ya no se combinan: cada producto tiene que llegar solo a las 3.', 'ok');
+  };
   const irAListas = () => {
     const n = new URLSearchParams(window.location.search);
     n.set('panel', 'listasPrecios');
@@ -132,6 +143,21 @@ export function EspecialX3Panel() {
           </div>
         )}
       />
+
+      <div className={cx(s.card)} style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 600 }}>
+          <input
+            id="x3-combina" type="checkbox" checked={!!x3.combinaMarca} disabled={!isAdmin || cambiandoComb}
+            onChange={(e) => cambiarCombina(e.target.checked)}
+          />
+          Se combinan sabores
+        </label>
+        <span className={s.muted} style={{ fontSize: 13 }}>
+          {x3.combinaMarca
+            ? 'Los productos de la misma marca con el mismo precio X3 suman entre sí: 2 Coca Original + 1 Zero llegan a 3. Distinto precio o distinta marca, no.'
+            : 'Cada producto tiene que llegar solo al mínimo: 2 Original + 1 Zero no califican.'}
+        </span>
+      </div>
 
       <div className={s.stats}>
         <Stat label="Productos en la X3" value={num(totales.productos, 0)} />
