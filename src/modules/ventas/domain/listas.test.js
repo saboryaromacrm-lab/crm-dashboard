@@ -168,6 +168,7 @@ test('sugerenciaMayorista con una lista MINORISTA «de a 3» (15/12/2026): no pi
   const s3 = sugerenciaMayorista([r], preciosDe, contextoResolucion({ catalogo: cat, cliente: null, renglones: [r], aplicado: false }));
   assert.equal(s3.renglones[0].lista, 'Minorista 4');
   assert.equal(s3.conMediosMayorista, false, 'se cobra con cualquier medio');
+  assert.equal(s3.modalidad, 'Por 3 unidades', 'el cajero lee el nombre de la lista, no «Minorista»');
   const r12 = { ...r, cantidad: 12 };
   const s12 = sugerenciaMayorista([r12], preciosDe, contextoResolucion({ catalogo: cat, cliente: null, renglones: [r12], aplicado: false }));
   assert.equal(s12.renglones[0].lista, 'Mayorista 1', 'con 12 gana la mayorista (mejor orden)');

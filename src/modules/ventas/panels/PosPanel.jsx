@@ -1255,7 +1255,7 @@ export function PosPanel() {
   /** Aplica (o quita) el precio mayorista. El motor reasigna los renglones. */
   const aplicarMayorista = useCallback((aplicar) => {
     dispatch({ tipo: 'mayorista', aplicar });
-    toast(aplicar ? 'Precio mayorista aplicado a los renglones que cumplen.' : 'Volvió a precio minorista.', 'ok');
+    toast(aplicar ? 'Precio especial aplicado a los renglones que cumplen.' : 'Volvió al precio de góndola.', 'ok');
   }, [toast]);
 
   /*
@@ -2153,7 +2153,7 @@ export function PosPanel() {
               <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
                 {restriccion
                   ? <>Precio <strong>{restriccion.modalidad}</strong> en {restriccion.articulos} artículo{restriccion.articulos === 1 ? '' : 's'} (<strong>{money(restriccion.monto)}</strong>): esa parte se cobra con <strong>{mediosMayorista}</strong>; el resto, con cualquier medio. También se puede pasar a cuenta corriente.</>
-                  : <>Precio <strong>mayorista</strong> aceptado: los renglones que cumplan pasan solos.</>}
+                  : <>Precio <strong>especial</strong> aceptado (mayorista o por cantidad): los renglones que cumplan pasan solos.</>}
                 <div style={{ marginTop: 8 }}>
                   <Btn small onClick={() => aplicarMayorista(false)}>Volver a minorista</Btn>
                 </div>

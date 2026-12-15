@@ -18,9 +18,8 @@ import { deSaborYAroma } from '../../domain/exclusivoCoffit.js';
 import { money, num } from '../../domain/format.js';
 import { ModalShell } from '../Modal.jsx';
 import { Btn, Table, usePaginado, s } from '../ui.jsx';
-
-/** El nombre que propone para la lista nueva (15/12/2026, Lucas: «que se llame ESPECIAL X3, así diferenciamos bien»). */
-const NOMBRE_X3 = 'ESPECIAL X3';
+/* El nombre que propone para la lista nueva (15/12/2026, Lucas: «que se llame ESPECIAL X3, así diferenciamos bien»). */
+import { MINIMO_X3, NOMBRE_X3, buscarListaX3 } from '../../domain/especialX3.js';
 const norm = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
 const ESTADO = {
@@ -29,9 +28,15 @@ const ESTADO = {
   'ya-esta': 'Ya está (queda igual)',
   granel: 'Granel: no entra',
   'sin-costo': 'Sin costo: no entra',
+  'sin-base': 'Sin precio de góndola: no entra (cargale primero el Minorista)',
 };
 
-export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
+/**
+ * `modoX3` (15/12/2026, desde Ventas › ESPECIAL X3): la lista queda fija en la
+ * ESPECIAL X3 (o se crea al grabar) y no se ofrece pisar lo que ya está: eso se
+ * cambia desde la pantalla de la X3.
+ */
+export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = false }) {
   const { store, closeModal, toast } = useProductos();
   const catalogo = store.state.listasCatalogo ?? { listas: [], modalidades: [] };
   const baseId = Number(store.state.configVentas?.listaBaseId) || null;
@@ -40,14 +45,15 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
   const minorista = modalidades.find((m) => norm(m.nombre).includes('minorista')) ?? modalidades[0];
 
   /* Si ya existe la ESPECIAL X3, viene elegida; si no, se propone crearla. */
-  const x3 = activas.find((l) => norm(l.nombre) === norm(NOMBRE_X3));
+  const x3 = buscarListaX3(activas);
   const [listaId, setListaId] = useState(listaInicial ? String(listaInicial) : x3 ? String(x3.id) : 'nueva');
   const [nueva, setNueva] = useState({ nombre: NOMBRE_X3, modalidadId: minorista ? String(minorista.id) : '' });
   const [marcasSel, setMarcasSel] = useState([]);
   const [qMarca, setQMarca] = useState('');
   const [markup, setMarkup] = useState('');
   const [minimo, setMinimo] = useState('3');
-  const [pisar, setPisar] = useState(false);
+  const [pisarElegido, setPisar] = useState(false);
+  const pisar = modoX3 ? false : pisarElegido;
   const [plan, setPlan] = useState(null);
   const [tildados, setTildados] = useState(() => new Set());
   const [cargando, setCargando] = useState(false);
@@ -86,6 +92,18 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
    * markup y desde cuántas unidades, y cuántos ya están en la lista elegida.
    */
   const listaDestinoId = listaId && listaId !== 'nueva' ? Number(listaId) : null;
+  /* Lo que YA está en la lista elegida no se vuelve a ofrecer (15/12/2026, Lucas:
+     «ahí ya no me tienen que salir los productos o marcas que ya tienen la lista»),
+     salvo que se pida pisarlo. */
+  const excluirYa = !!listaDestinoId && !pisar;
+  const yaEnDestino = (p) => !!listaDestinoId && (p?.listas ?? []).some((l) => l.listaId === listaDestinoId);
+  /** Los productos de una marca que entrarían con la configuración de ahora. */
+  const candidatosDe = (marca) => (productosPorMarca.get(marca) ?? []).filter((id) => {
+    const p = productosPorId.get(id);
+    if (!p) return false;
+    if (soloMayorista && !filaMayorista(p)) return false;
+    return !(excluirYa && yaEnDestino(p));
+  });
   const marcasMayorista = useMemo(() => {
     const out = [];
     for (const [marca, ids] of productosPorMarca) {
@@ -99,12 +117,14 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
         if (f.modoPrecio !== 'precio' && Number.isFinite(Number(f.markup))) mks.push(Number(f.markup));
         const u = Number(f.unidadesMinimas) || 0;
         mins.set(u, (mins.get(u) ?? 0) + 1);
-        if (listaDestinoId && (p.listas ?? []).some((l) => l.listaId === listaDestinoId)) yaEsta += 1;
+        if (yaEnDestino(p)) yaEsta += 1;
       }
       if (!con) continue;
+      /* Marca completa en la lista: ya no es ayuda, es ruido. */
+      if (excluirYa && yaEsta >= con) continue;
       const minTipico = [...mins].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
       out.push({
-        marca, total: ids.length, con, conIds, yaEsta,
+        marca, total: ids.length, con, conIds, yaEsta, faltan: con - yaEsta,
         markupProm: mks.length ? mks.reduce((a, b) => a + b, 0) / mks.length : null,
         markupMin: mks.length ? Math.min(...mks) : null, markupMax: mks.length ? Math.max(...mks) : null,
         minTipico,
@@ -112,22 +132,23 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
     }
     return out.sort((a, b) => b.con - a.con || a.marca.localeCompare(b.marca));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productosPorMarca, productosPorId, listasMayorista, listaDestinoId]);
+  }, [productosPorMarca, productosPorId, listasMayorista, listaDestinoId, excluirYa]);
   const marcasOpciones = useMemo(() => {
     const ql = norm(qMarca.trim());
     return [...productosPorMarca.keys()].sort()
       .filter((m) => !marcasSel.includes(m) && (!ql || norm(m).includes(ql)))
+      .filter((m) => candidatosDe(m).length > 0)
       .slice(0, 30);
-  }, [productosPorMarca, qMarca, marcasSel]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productosPorMarca, qMarca, marcasSel, soloMayorista, excluirYa, listaDestinoId]);
 
   const invalidar = () => { setPlan(null); setConfirmando(false); };
   const esNueva = listaId === 'nueva';
   const mk = Number(String(markup).replace(',', '.'));
   const min = Number(String(minimo).replace(',', '.'));
   const datosOk = (esNueva ? nueva.nombre.trim() && nueva.modalidadId : listaId)
-    && marcasSel.length > 0 && markup !== '' && Number.isFinite(mk) && mk >= 0 && Number.isFinite(min) && min >= 0;
-  const productoIds = marcasSel.flatMap((m) => (productosPorMarca.get(m) ?? [])
-    .filter((id) => !soloMayorista || (productosPorId.get(id) && filaMayorista(productosPorId.get(id)))));
+    && marcasSel.length > 0 && markup !== '' && Number.isFinite(mk) && mk >= 0 && Number.isFinite(min) && min >= (modoX3 ? MINIMO_X3 : 0);
+  const productoIds = marcasSel.flatMap((m) => candidatosDe(m));
   const ayudaFiltrada = marcasMayorista.filter((x) => !qMarca.trim() || norm(x.marca).includes(norm(qMarca.trim())));
   const faltanEnSel = ayudaFiltrada.filter((x) => !marcasSel.includes(x.marca) && x.yaEsta < x.con);
   const pagAyuda = usePaginado(ayudaFiltrada, 'ayuda-x3', `${qMarca}|${listaDestinoId}`);
@@ -205,7 +226,11 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
   ];
 
   return (
-    <ModalShell title="Agregar productos por marca" subtitle="Un formato de venta para muchos productos de una vez" size="lg" onClose={closeModal} footer={footer}>
+    <ModalShell
+      title={modoX3 ? `Agregar productos a la ${NOMBRE_X3}` : 'Agregar productos por marca'}
+      subtitle={modoX3 ? 'Solo aparecen los que todavía no están en la lista' : 'Un formato de venta para muchos productos de una vez'}
+      size="lg" onClose={closeModal} footer={footer}
+    >
       <div className={cx(s.callout, s.info)}>
         Cada producto de las marcas elegidas queda en la lista con <strong>el markup que pongas</strong> y
         {' '}<strong>desde cuántas unidades</strong> se vende a ese precio. En la caja funciona como la Mayorista:
@@ -213,15 +238,24 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, margin: '12px 0' }}>
-        <div className={s.field}>
-          <label htmlFor="apm-lista">Lista</label>
-          <select id="apm-lista" value={listaId} onChange={(e) => { setListaId(e.target.value); invalidar(); }}>
-            <option value="">— Elegí la lista —</option>
-            {activas.map((l) => <option key={l.id} value={l.id}>{l.etiqueta || l.nombre}</option>)}
-            <option value="nueva">+ Crear una lista nueva</option>
-          </select>
-        </div>
-        {esNueva && (
+        {modoX3 ? (
+          <div className={s.field}>
+            <label>Lista</label>
+            <div style={{ padding: '8px 0', fontWeight: 700 }}>
+              {NOMBRE_X3}{esNueva && <span className={s.muted} style={{ fontWeight: 400 }}> · se crea al grabar, en {modalidades.find((m) => String(m.id) === String(nueva.modalidadId))?.nombre ?? 'Minorista'}</span>}
+            </div>
+          </div>
+        ) : (
+          <div className={s.field}>
+            <label htmlFor="apm-lista">Lista</label>
+            <select id="apm-lista" value={listaId} onChange={(e) => { setListaId(e.target.value); invalidar(); }}>
+              <option value="">— Elegí la lista —</option>
+              {activas.map((l) => <option key={l.id} value={l.id}>{l.etiqueta || l.nombre}</option>)}
+              <option value="nueva">+ Crear una lista nueva</option>
+            </select>
+          </div>
+        )}
+        {esNueva && !modoX3 && (
           <>
             <div className={s.field}>
               <label htmlFor="apm-nombre">Nombre de la lista nueva</label>
@@ -264,21 +298,24 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
           {faltanEnSel.length > 0 && (
             <div style={{ margin: '4px 0 6px' }}>
               <Btn small onClick={() => { setMarcasSel([...new Set([...marcasSel, ...faltanEnSel.map((x) => x.marca)])]); invalidar(); }}>
-                + Elegir {faltanEnSel.length === 1 ? 'esta marca' : `estas ${num(faltanEnSel.length, 0)} marcas`}{listaDestinoId ? ' (las que no están completas en la lista)' : ''}
+                + Elegir {faltanEnSel.length === 1 ? 'esta marca' : `estas ${num(faltanEnSel.length, 0)} marcas`}
               </Btn>
             </div>
           )}
           <Table
-            cols={[{ h: 'Marca' }, { h: 'Con Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }, ...(listaDestinoId ? [{ h: 'Ya en la lista', num: true }] : []), { h: '' }]}
+            cols={[{ h: 'Marca' }, { h: excluirYa ? 'Para agregar' : 'Con Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }, ...(listaDestinoId && !excluirYa ? [{ h: 'Ya en la lista', num: true }] : []), { h: '' }]}
             pag={pagAyuda}
-            empty="Ninguna marca con precio Mayorista."
+            empty={excluirYa ? 'Todas las marcas con precio Mayorista ya están completas en la lista.' : 'Ninguna marca con precio Mayorista.'}
           >
             {pagAyuda.visibles.map((x) => {
               const elegida = marcasSel.includes(x.marca);
               return (
                 <tr key={x.marca}>
                   <td><strong>{x.marca}</strong></td>
-                  <td className={s.num}>{num(x.con, 0)} <span className={s.muted}>de {num(x.total, 0)}</span></td>
+                  <td className={s.num}>
+                    {excluirYa ? num(x.faltan, 0) : num(x.con, 0)} <span className={s.muted}>de {num(excluirYa ? x.con : x.total, 0)}</span>
+                    {excluirYa && x.yaEsta > 0 && <div className={s.muted} style={{ fontSize: 12 }}>{num(x.yaEsta, 0)} ya en la lista</div>}
+                  </td>
                   <td className={s.num}>
                     {x.markupProm == null ? '—' : `${num(x.markupProm, 1)}%`}
                     {x.markupMin != null && x.markupMin !== x.markupMax && <div className={s.muted} style={{ fontSize: 12 }}>{num(x.markupMin, 1)}% a {num(x.markupMax, 1)}%</div>}
@@ -286,7 +323,7 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
                   <td className={s.num}>
                     {x.minTipico ? `${num(x.minTipico, 0)} u.` : reglaMarca.get(norm(x.marca)) ? `${num(reglaMarca.get(norm(x.marca)), 0)} u. de la marca` : 'por bulto o monto'}
                   </td>
-                  {listaDestinoId && <td className={s.num}>{x.yaEsta >= x.con ? <strong>todos</strong> : num(x.yaEsta, 0)}</td>}
+                  {listaDestinoId && !excluirYa && <td className={s.num}>{x.yaEsta >= x.con ? <strong>todos</strong> : num(x.yaEsta, 0)}</td>}
                   <td>
                     {elegida
                       ? <span className={s.muted}>elegida ✓</span>
@@ -308,7 +345,7 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
           {marcasSel.map((m) => (
             <span key={m} className={s.chip}>
-              {m} ({num(productosPorMarca.get(m)?.length ?? 0, 0)})
+              {m} ({num(candidatosDe(m).length, 0)})
               <button type="button" className={s.chipX} aria-label={`Quitar ${m}`} onClick={() => { setMarcasSel(marcasSel.filter((x) => x !== m)); invalidar(); }}>×</button>
             </span>
           ))}
@@ -320,14 +357,14 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null }) {
           {marcasOpciones.length
             ? marcasOpciones.map((m) => (
               <Btn key={m} small onClick={() => { setMarcasSel([...marcasSel, m]); setQMarca(''); invalidar(); }}>
-                + {m} ({num(productosPorMarca.get(m)?.length ?? 0, 0)})
+                + {m} ({num(candidatosDe(m).length, 0)})
               </Btn>
             ))
-            : <span className={s.muted}>Ninguna marca con ese nombre.</span>}
+            : <span className={s.muted}>Ninguna marca con ese nombre{excluirYa ? ' que tenga productos fuera de la lista' : ''}.</span>}
         </div>
       )}
 
-      {!esNueva && listaId && (
+      {!modoX3 && !esNueva && listaId && (
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
           <input id="apm-pisar" type="checkbox" checked={pisar} onChange={(e) => { setPisar(e.target.checked); invalidar(); }} />
           Si un producto ya está en esta lista, cambiarle el markup y el mínimo por estos

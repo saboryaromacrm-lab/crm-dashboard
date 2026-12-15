@@ -27,7 +27,7 @@ import { AsesorComercialPanel } from '../panels/AsesorComercialPanel.jsx';
 import { CambiosPrecioPanel } from '../panels/CambiosPrecioPanel.jsx';
 import { CartelesPanel } from '../panels/CartelesPanel.jsx';
 import { ConfiguracionPanel } from '../panels/ConfiguracionPanel.jsx';
-import { ListasPreciosPanel } from '../panels/ListasPreciosPanel.jsx';
+import { ListasPreciosPanel, EspecialX3VentasPanel } from '../panels/ListasPreciosPanel.jsx';
 
 /** Los `id` coinciden con `VENTAS_PANELS` (config/ventas.config.js). */
 const PANEL_COMPONENTS = {
@@ -46,6 +46,7 @@ const PANEL_COMPONENTS = {
   asesorComercial: AsesorComercialPanel,
   cambiosPrecio: CambiosPrecioPanel,
   listasPrecios: ListasPreciosPanel,
+  especialX3: EspecialX3VentasPanel,
   carteles: CartelesPanel,
   configuracion: ConfiguracionPanel,
 };

@@ -453,14 +453,13 @@ function recalcularPrecios(estado) {
   });
   let cambio = false;
 
-  let renglones = estado.renglones.map((r) => {
+  const conLista = (r, c) => {
     if (r.listaManual) return r;                 // la decisión de una persona manda
-    const res = resolverRenglon(r, precios.get(r.key), ctx);
+    const res = resolverRenglon(r, precios.get(r.key), c);
     if (!res) return r;
     // Compara también el precio: con el mismo `listaId` puede haber cambiado el
     // catálogo por detrás (una actualización de costos, otro cliente).
     if (res.lista.listaId === r.listaId && res.precio === r.precioLista) return r;
-    cambio = true;
     return {
       ...r,
       listaId: res.lista.listaId,
@@ -470,17 +469,40 @@ function recalcularPrecios(estado) {
       precioLista: res.precio,
       precioUnitario: res.precio,
     };
-  });
+  };
+  let renglones = estado.renglones.map((r) => conLista(r, ctx));
 
   /* OFERTAS — segunda pasada, sobre los precios YA resueltos. El orden no es
    * casual: la promo descuenta sobre lo que el renglón efectivamente paga
    * (incluida una lista mayorista, si la oferta lo permite). */
   const quitadas = new Set(estado.ofertasQuitadas ?? []);
-  const promos = resolverOfertas(renglones, (catalogo.ofertas ?? []).filter((o) => !quitadas.has(o.id)), {
-    ahora: estado.ctx.ahora,
-    sucursalId: estado.ctx.sucursalId,
-    ticketAplicadaId: estado.ofertaTicket,
-  });
+  const ofertasVivas = (catalogo.ofertas ?? []).filter((o) => !quitadas.has(o.id));
+  const ctxOfertas = { ahora: estado.ctx.ahora, sucursalId: estado.ctx.sucursalId, ticketAplicadaId: estado.ofertaTicket };
+  let promos = resolverOfertas(renglones, ofertasVivas, ctxOfertas);
+
+  /*
+   * ACEPTAR EL AVISO NO LE SACA A NADIE UNA PROMO MEJOR (15/12/2026, revisión
+   * de la ESPECIAL X3). El aviso deja afuera al renglón que, pasándose, pierde
+   * una promo que le da más (la de cantidad corre solo en el mostrador); pero
+   * «Aplicar» es del ticket entero y antes lo pasaba igual. Ahora cada renglón
+   * se compara contra cómo quedaría en el mostrador, con su promo, y se queda
+   * con lo que el cliente paga menos (a igualdad, el mostrador).
+   */
+  if (estado.mayoristaAplicado) {
+    const ctxBase = contextoResolucion({ catalogo, cliente, renglones: estado.renglones, aplicado: false, precios });
+    const enBase = estado.renglones.map((r) => conLista(r, ctxBase));
+    const promosBase = resolverOfertas(enBase, ofertasVivas, ctxOfertas);
+    const paga = (r, p) => (Number(r.precioLista) || 0) * (Number(r.cantidad) || 0) - (Number(p?.descuento) || 0);
+    let volvio = false;
+    renglones = renglones.map((r, i) => {
+      const b = enBase[i];
+      if (r.listaManual || r.listaId === b.listaId) return r;
+      if (paga(b, promosBase.get(b.key)) <= paga(r, promos.get(r.key)) + 1e-6) { volvio = true; return b; }
+      return r;
+    });
+    if (volvio) promos = resolverOfertas(renglones, ofertasVivas, ctxOfertas);
+  }
+  renglones.forEach((r, i) => { if (r !== estado.renglones[i]) cambio = true; });
   /* Un artículo en dos renglones (lo cotizado y lo de más, 6/11/2026): la promo es por artículo y va UNA vez. */
   const conPromo = new Set();
   /* Con qué se paga la oferta («solo en efectivo», 3/12/2026): el renglón lo dice, para avisarlo antes de cobrar. */

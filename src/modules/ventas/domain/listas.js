@@ -237,7 +237,7 @@ export function sugerenciaMayorista(renglones, preciosDe, ctx) {
     if (!(ahorro > 0.005)) continue;
     items.push({
       uid: r.uid, nombre: r.nombre, detalle: r.detalle, cantidad: r.cantidad,
-      lista: c.lista.etiqueta || c.lista.nombre, modalidad: c.lista.modalidad || '',
+      lista: c.lista.etiqueta || c.lista.nombre, nombreLista: c.lista.nombre || c.lista.etiqueta || '', modalidad: c.lista.modalidad || '',
       /* Solo la modalidad mayorista se paga con sus medios (`restriccionMayorista`):
        * una lista minorista «de a 3» (15/12/2026) se cobra con cualquiera. */
       esMayorista: ctx.modalidadMayorista != null && c.lista.modalidadId === ctx.modalidadMayorista,
@@ -249,7 +249,8 @@ export function sugerenciaMayorista(renglones, preciosDe, ctx) {
   return {
     renglones: items,
     ahorro: Math.round(items.reduce((a, i) => a + i.ahorro, 0) * 100) / 100,
-    modalidad: [...new Set(items.map((i) => i.modalidad).filter(Boolean))].join(' / ') || 'otra lista',
+    /* Lo que lee el cajero: «Mayorista», o el nombre de la lista si es otra (la ESPECIAL X3, 15/12/2026). */
+    modalidad: [...new Set(items.map((i) => (i.esMayorista ? i.modalidad : i.nombreLista)).filter(Boolean))].join(' / ') || 'otra lista',
     conMediosMayorista: items.some((i) => i.esMayorista),
   };
 }

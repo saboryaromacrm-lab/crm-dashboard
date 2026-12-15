@@ -3,6 +3,7 @@ import { FullScreenLoader } from '@shared/components/FullScreenLoader/FullScreen
 import { cx } from '@shared/utils/classNames.js';
 import { ProductosProvider, useProductos } from '@modules/productos/context/ProductosContext.jsx';
 import { MargenesPanel } from '@modules/productos/panels/MargenesPanel.jsx';
+import { EspecialX3Panel } from '@modules/productos/panels/EspecialX3Panel.jsx';
 import { ModalHost } from '@modules/productos/components/ModalHost.jsx';
 import { Btn, s } from '@modules/productos/components/ui.jsx';
 
@@ -13,7 +14,7 @@ import { Btn, s } from '@modules/productos/components/ui.jsx';
  * monta con su propio contexto de productos, sus ventanas y su aviso, igual
  * que dentro de Compras — una sola pantalla, en un solo lugar.
  */
-function Contenido() {
+function Contenido({ children, cargando = 'Cargando listas de precios…' }) {
   const { store, toastState, closeToast } = useProductos();
   if (!store.loaded) {
     if (store.loadError) {
@@ -26,11 +27,11 @@ function Contenido() {
         </div>
       );
     }
-    return <FullScreenLoader label="Cargando listas de precios…" />;
+    return <FullScreenLoader label={cargando} />;
   }
   return (
     <>
-      <MargenesPanel />
+      {children}
       <ModalHost />
       <Snackbar
         open={toastState.open}
@@ -50,7 +51,16 @@ function Contenido() {
 export function ListasPreciosPanel() {
   return (
     <ProductosProvider panels={[]}>
-      <Contenido />
+      <Contenido><MargenesPanel /></Contenido>
+    </ProductosProvider>
+  );
+}
+
+/** ESPECIAL X3 (15/12/2026): su propia sección, con el mismo contexto de productos. */
+export function EspecialX3VentasPanel() {
+  return (
+    <ProductosProvider panels={[]}>
+      <Contenido cargando="Cargando la ESPECIAL X3…"><EspecialX3Panel /></Contenido>
     </ProductosProvider>
   );
 }

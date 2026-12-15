@@ -28,6 +28,8 @@
 import { BuscadorOpcion } from '@shared/components/BuscadorOpcion.jsx';
 import { deSaborYAroma } from '../domain/exclusivoCoffit.js';
 import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { buscarListaX3 } from '../domain/especialX3.js';
 import { cx } from '@shared/utils/classNames.js';
 import { descargarCsv, csvNum } from '@shared/utils/csv.js';
 import { useProductos } from '../context/ProductosContext.jsx';
@@ -55,6 +57,9 @@ const etiquetaValor = (g) => (g.modoPrecio === 'precio' ? 'Precio definido' : `$
 
 export function MargenesPanel() {
   const { store, isAdmin, openModal, toast } = useProductos();
+  const [, setParams] = useSearchParams();
+  /** A Ventas › ESPECIAL X3 (misma pantalla de Ventas, otra sección). */
+  const irAX3 = () => { const n = new URLSearchParams(window.location.search); n.set('panel', 'especialX3'); setParams(n); };
   const [q, setQ] = useState('');
   const [marca, setMarca] = useState('');
   const [categoria, setCategoria] = useState('');
@@ -110,6 +115,7 @@ export function MargenesPanel() {
      todavía no tienen ninguno, para que la pantalla muestre TODAS las listas
      de precios y no solo las usadas. Van en el mismo orden de preferencia. */
   const listasCatalogo = store.state.listasCatalogo?.listas;
+  const x3Id = buscarListaX3(listasCatalogo ?? [])?.id ?? null;
   const tarjetas = useMemo(() => {
     const usadas = new Set(resumen.map((l) => l.listaId));
     const vacias = (listasCatalogo ?? [])
@@ -231,8 +237,8 @@ export function MargenesPanel() {
             {isAdmin && (
               <>
                 <Btn variant="btn-primary" small onClick={() => openModal('ajustarMarkups')}>Ajustar markups</Btn>
-                {/* La «venta de a 3» (15/12/2026): una lista para muchos productos de una vez, por marca. */}
-                <Btn small onClick={() => openModal('agregarPorMarca')}>Agregar por marcas</Btn>
+                {/* La «venta de a 3» tiene su sección (15/12/2026, Lucas): Ventas › ESPECIAL X3. */}
+                <Btn small onClick={irAX3}>ESPECIAL X3 →</Btn>
                 <Btn small onClick={() => openModal('ajustesMarkup')}>Ajustes hechos</Btn>
                 <Btn small onClick={() => redondear()} disabled={!totales.valores}>Redondear markups</Btn>
               </>
@@ -380,11 +386,13 @@ export function MargenesPanel() {
               {isAdmin && markups.length > 0 && (
                 <Btn small onClick={(e) => { e.stopPropagation(); redondear(l.listaId, l.lista); }}>Redondear esta lista</Btn>
               )}
-              {isAdmin && l.listaId !== listaBaseId && (
-                <Btn small onClick={(e) => { e.stopPropagation(); openModal('agregarPorMarca', { listaId: l.listaId }); }}>
-                  Agregar por marcas
-                </Btn>
-              )}
+              {isAdmin && l.listaId !== listaBaseId && (l.listaId === x3Id
+                ? <Btn small onClick={(e) => { e.stopPropagation(); irAX3(); }}>Abrir ESPECIAL X3</Btn>
+                : (
+                  <Btn small onClick={(e) => { e.stopPropagation(); openModal('agregarPorMarca', { listaId: l.listaId }); }}>
+                    Agregar por marcas
+                  </Btn>
+                ))}
               {isAdmin && l.total > 0 && l.listaId !== listaBaseId && (
                 <Btn small onClick={(e) => { e.stopPropagation(); openModal('moverLista', { origenId: l.listaId, origen: l.lista, filas }); }}>
                   Mover a otra lista

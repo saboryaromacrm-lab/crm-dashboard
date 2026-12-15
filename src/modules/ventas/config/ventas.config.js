@@ -11,6 +11,7 @@
  * —clientes, cobranzas— y al final lo que se configura y casi no se toca.
  */
 import CloudOffIcon from '@mui/icons-material/CloudOff';
+import Filter3Icon from '@mui/icons-material/Filter3';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
@@ -65,6 +66,8 @@ export const VENTAS_PANELS = [
   /* LISTAS DE PRECIOS (3/10/2026, pedido del dueño: estaba en Compras). Mismo
      permiso que allá —`compras.productos`— porque muestra costos. */
   { id: 'listasPrecios', label: 'Listas de precios', icon: PercentIcon, permiso: 'compras.productos' },
+  /* ESPECIAL X3 (15/12/2026, pedido de Lucas): la venta de a 3, en su propia sección. Misma llave que Listas de precios. */
+  { id: 'especialX3', label: 'ESPECIAL X3', icon: Filter3Icon, permiso: 'compras.productos' },
   /* `ventas.carteles` es de fábrica para todos los roles (ver `permisos-base.ts`
      en la API): rehacer el cartel de un estante es trabajo de mostrador. Pedía
      `ventas.cambios`, que es la llave de los CAMBIOS DE PRECIO — usarla para

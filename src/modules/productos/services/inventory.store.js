@@ -1632,6 +1632,8 @@ const simularAgregarALista = async (o) => {
   try { return { ok: true, ...(await httpClient.post('/productos/agregar-a-lista', { ...o, simular: true })) }; } catch (e) { return _fallo(e); }
 };
 const agregarALista = (o) => _mutate(() => httpClient.post('/productos/agregar-a-lista', { ...o, simular: false }));
+/** Sacar productos de una lista de a muchos (15/12/2026, pantalla ESPECIAL X3). */
+const quitarDeLista = (o) => _mutate(() => httpClient.post('/productos/quitar-de-lista', o));
 /** Una lista nueva al FINAL del orden de preferencia (así no le gana a la Mayorista). */
 const crearListaVenta = (o) => _mutate(() => httpClient.post('/listas', o));
 
@@ -1706,7 +1708,7 @@ export const inventoryStore = {
   datosBajos, refrescarBajos, refrescarBajosCoffit, analisisBajos, bajosRojos, guardarStockMinimo,
   crearProducto, editarProducto, eliminarProducto, cambiarEstadoProducto, cambiarControlStock,
   sugerenciasArchivado, archivarLote, bajaLote, clasificarLote,
-  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, simularAgregarALista, agregarALista, crearListaVenta, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
+  guardarPresentaciones, importarCatalogo, importarCostos, importarFormatosVenta, importacionesPorProveedor, moverLista, usoLista, simularAgregarALista, agregarALista, quitarDeLista, crearListaVenta, borrarListasVacias, importarCostosEnTanda, crearProveedorEnTanda, actualizarClasificacion,
   crearCatalogo, editarCatalogo, eliminarCatalogo, fusionarCatalogo, siguienteCodigo, siguienteEan,
   crearProveedor, editarProveedor, eliminarProveedor,
   percepcionesProveedor, guardarPercepcionesProveedor,

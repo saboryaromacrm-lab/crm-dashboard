@@ -529,3 +529,34 @@ test('oferta solo en efectivo sobre un renglón mayorista: sirve el medio que va
   assert.deepEqual(t.ticket, [{ id: 3, nombre: 'Tk', medios: ['efectivo'], oferta: true }]);
   assert.equal(t.partes.length, 0);
 });
+
+/* ESPECIAL X3 (15/12/2026): aceptar el aviso no le saca a un renglón una promo que le da más. */
+test('aplicar la X3: el que tiene una promo de mostrador mejor se queda en el mostrador', () => {
+  const catalogo = {
+    listas: [
+      { listaId: 1, modalidadId: 10, esBase: true, etiqueta: 'Minorista 1' },
+      { listaId: 2, modalidadId: 20, esBase: false, etiqueta: 'Mayorista 1' },
+      { listaId: 9, modalidadId: 10, esBase: false, etiqueta: 'ESPECIAL X3' },
+    ],
+    reglasMarca: [],
+    mayorista: { modalidadId: 20, modalidad: 'Mayorista', mediosPago: ['efectivo'], porBulto: true },
+    ofertas: [{
+      id: 40, nombre: '3 o más · C', tipo: 'cantidad', lleva: 3, porcentaje: 0, precio: 0, activa: true,
+      listas: '1', mediosPago: '', alcances: [{ tipo: 'producto', refId: 2 }],
+      preciosCantidad: { 2: { minorista: 1210, mayorista: 968, promo: 1089 } },
+    }],
+  };
+  const fila = [{ listaId: 2, precio: 800, unidadesMinimas: 12 }, { listaId: 1, precio: 1000 }, { listaId: 9, precio: 950, unidadesMinimas: 3 }];
+  const precios = new Map([['p1', fila], ['p2', fila]]);
+  const item = (id) => ({ key: `p${id}`, productoId: id, nombre: `P${id}`, iva: 21, precio: 1000, stock: 50 });
+  let e = { ...ticketInicial, ctx: { ...ticketInicial.ctx, catalogo, precios, ahora: new Date('2026-12-14T12:00:00'), sucursalId: 1 } };
+  e = ticketReducer(e, { tipo: 'agregar', item: item(1), cantidad: 3 });
+  e = ticketReducer(e, { tipo: 'agregar', item: item(2), cantidad: 3 });
+  const de = (id) => e.renglones.find((r) => r.productoId === id);
+  assert.equal(de(2).ofertaDescuento, 300, 'la promo de C: 3 × (1000 − 900)');
+
+  e = ticketReducer(e, { tipo: 'mayorista', aplicar: true });
+  assert.equal(de(1).listaId, 9, 'A no tiene promo: pasa a la X3');
+  assert.equal(de(2).listaId, 1, 'C paga 2700 con su promo y 2850 en la X3: se queda');
+  assert.equal(de(2).ofertaDescuento, 300);
+});
