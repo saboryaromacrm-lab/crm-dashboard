@@ -56,7 +56,8 @@ export const VENTAS_PANELS = [
   { id: 'cobranzas', label: 'Cobranzas', icon: PaymentsIcon, permiso: 'ventas.cobranzas' },
   /* Los cobros electrónicos contra lo que entró a la cuenta de Mercado Pago (18/11/2026). */
   { id: 'conciliacionMp', label: 'Conciliación MP', icon: FactCheckIcon, permiso: 'ventas.conciliacion_mp' },
-  { id: 'ofertas', label: 'Ofertas', icon: LocalOfferIcon, permiso: 'ventas.ofertas' },
+  /* 14/12/2026, pedido del dueño: «Acciones de descuentos» (las ofertas y las promos por cantidad). El id no cambia: links y permisos. */
+  { id: 'ofertas', label: 'Acciones de descuentos', icon: LocalOfferIcon, permiso: 'ventas.ofertas' },
   /* La IA especialista en ofertas, combos, fechas, tienda online y por vencer
      (0193, 21/10/2026): el superadmin y los administradores (`ventas.asesor`). */
   { id: 'asesorComercial', label: 'Asesor comercial', icon: AutoAwesomeIcon, permiso: 'ventas.asesor' },

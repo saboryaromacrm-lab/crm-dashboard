@@ -19,13 +19,14 @@
  *     con IVA — el número del cartel. El motor deriva el neto por renglón,
  *     porque el ticket trabaja en neto y cada producto tiene su alícuota.
  *
+ *  4. La PROMO POR CANTIDAD (0259) mide al GRUPO: las unidades de todos los
+ *     productos de su alcance se suman (2 Coca común + 1 Zero = 3). El precio
+ *     por producto lo cotiza el servidor (`preciosCantidad`): la caja, la venta
+ *     y la tienda cobran el mismo número.
+ *
  * Convención del resultado: `{ ofertaId, oferta, descuento, detalle }` por
  * renglón, con `descuento` en NETO. `null` = sin oferta.
  */
-// Redondeo local (idéntico al de pos.js) y no un import: pos.js importa de acá,
-// y un ciclo de módulos por dos líneas es comprar un problema gratis.
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
 /* ------------------------------------------------------------------ *
  * Vigencia y alcance
  * ------------------------------------------------------------------ */
@@ -111,6 +112,11 @@ function pasaLista(o, r) {
   return !ids.length || ids.includes(r.listaId);
 }
 
+/** Unidades del GRUPO de una promo por cantidad: las de los renglones que alcanza, en la lista donde corre. */
+function unidadesGrupo(o, renglones, unidadesDe) {
+  return renglones.reduce((s, r) => s + (pasaLista(o, r) && alcanzaRenglon(o, r) ? Math.max(0, unidadesDe(r)) : 0), 0);
+}
+
 /** Neto de un precio de cartel (final, con IVA) para la alícuota del renglón. */
 const netoDe = (precioFinal, iva) => (Number(precioFinal) || 0) / (1 + (Number(iva) || 0) / 100);
 
@@ -154,6 +160,13 @@ export function descuentoMecanica(o, r, c) {
       const ahorroPorPack = o.lleva * p - netoDe(o.precio, r.iva);
       if (ahorroPorPack <= 0) return null;
       return { descuento: grupos * ahorroPorPack, detalle: `${grupos}× pack de ${o.lleva}` };
+    }
+    case 'cantidad': {
+      // Que el grupo llegue a `lleva` lo mira `resolverOfertas`: acá, el precio de este producto.
+      const promo = Number(o.preciosCantidad?.[r.productoId]?.promo) || 0;
+      const pf = netoDe(promo, r.iva);
+      if (!(promo > 0) || pf >= p) return null;
+      return { descuento: c * (p - pf), detalle: `${o.lleva} o más: $${promo} c/u` };
     }
     default:
       return null;
@@ -248,17 +261,33 @@ export function resolverOfertas(renglones, ofertas, { ahora, sucursalId, ticketA
   aplicarCombos(vivas.filter((o) => o.tipo === 'combo'), renglones, usadas, resultado);
 
   const porRenglon = vivas.filter((o) => o.tipo !== 'combo');
+  const libreDe = (r) => (Number(r.cantidad) || 0) - (usadas.get(r.key) ?? 0);
+  /* Las unidades de cada GRUPO de promo por cantidad: lo que queda libre (fuera
+   * de combos) de todos los renglones que alcanza, en la lista donde corre. */
+  const grupo = new Map();
+  for (const o of porRenglon) {
+    if (o.tipo === 'cantidad') grupo.set(o.id, unidadesGrupo(o, renglones, libreDe));
+  }
   for (const r of renglones) {
     if (resultado.has(r.key)) continue;   // ya está en un combo
-    const libre = (Number(r.cantidad) || 0) - (usadas.get(r.key) ?? 0);
+    const libre = libreDe(r);
     let mejor = null;
+    let segunda = null;
     for (const o of porRenglon) {
       if (!pasaLista(o, r) || !alcanzaRenglon(o, r)) continue;
+      if (o.tipo === 'cantidad' && (grupo.get(o.id) ?? 0) + 1e-9 < o.lleva) continue;
       const res = descuentoMecanica(o, r, libre);
-      if (res && (!mejor || res.descuento > mejor.descuento)) {
+      if (!res) continue;
+      if (!mejor || res.descuento > mejor.descuento) {
+        segunda = mejor;
         mejor = { ofertaId: o.id, oferta: o.nombre, tipoOferta: o.tipo, ...res };
+      } else if (!segunda || res.descuento > segunda.descuento) {
+        segunda = { oferta: o.nombre, descuento: res.descuento };
       }
     }
+    /* GANA LA MEJOR Y LO DICE (14/12/2026, pedido del dueño): si otra promo
+     * también le tocaba, el renglón lo cuenta. Nunca se suman. */
+    if (mejor && segunda) mejor = { ...mejor, mejorQue: segunda.oferta };
     /*
      * LA PROMO PORCENTUAL DESCUENTA SOBRE LO QUE EL RENGLÓN PAGA DE VERDAD.
      *
@@ -314,8 +343,42 @@ export function resolverOfertas(renglones, ofertas, { ahora, sucursalId, ticketA
     }
   }
 
-  for (const v of resultado.values()) v.descuento = r2(v.descuento);
+  /*
+   * EL DESCUENTO VIAJA SIN REDONDEAR (14/12/2026). Se redondeaba acá a
+   * centavos, ANTES de que el renglón calcule su neto y su IVA: el precio
+   * prometido ($2.750 final) dejaba de cerrar. 2 u. de la promo daban un neto
+   * de $4.545,4522 en vez de $4.545,4545 y el ticket salía $5.499,99. El
+   * redondeo va UNA vez, en el renglón (`calcularRenglon` acá y
+   * `calcularTotales` en la API); la pantalla muestra el importe con `money`.
+   */
   return resultado;
+}
+
+/**
+ * A LA PROMO POR CANTIDAD LE FALTA POCO (14/12/2026, pedido del dueño): el
+ * grupo empezó y no llegó. La caja dice cuántas faltan y a cuánto sale cada
+ * una, para que el cajero se lo ofrezca al cliente — lo mismo que la tienda
+ * dice con «sumá 1 más». `precio` null = los productos del ticket tienen
+ * precios de promo distintos; `medios` es el CSV de la oferta (vacío = todos).
+ */
+export function faltantesPromoCantidad(renglones, ofertas, ctx) {
+  return (ofertas ?? []).flatMap((o) => {
+    if (o.tipo !== 'cantidad' || !ofertaVigente(o, ctx)) return [];
+    const unidades = unidadesGrupo(o, renglones, (r) => Number(r.cantidad) || 0);
+    if (!(unidades > 0) || unidades + 1e-9 >= o.lleva) return [];
+    const precios = new Set(renglones
+      .filter((r) => pasaLista(o, r) && alcanzaRenglon(o, r))
+      .map((r) => Number(o.preciosCantidad?.[r.productoId]?.promo) || 0)
+      .filter((precio) => precio > 0));
+    if (!precios.size) return [];
+    return [{
+      ofertaId: o.id,
+      oferta: o.nombre,
+      faltan: Math.ceil(o.lleva - unidades - 1e-9),
+      precio: precios.size === 1 ? [...precios][0] : null,
+      medios: String(o.mediosPago ?? ''),
+    }];
+  });
 }
 
 /**
@@ -347,6 +410,14 @@ export function sugerenciasOfertaTicket(ofertas, renglones, total, { ahora, sucu
  * Presentación (panel y formulario)
  * ------------------------------------------------------------------ */
 
+/** Dónde cae el precio de la promo por cantidad entre el minorista (0) y el mayorista (100). */
+export function textoPosicion(pos) {
+  const n = Number(pos) || 0;
+  if (n >= 100) return 'a precio mayorista';
+  if (n === 50) return 'a mitad de camino entre minorista y mayorista';
+  return `${n}% del camino hacia el mayorista`;
+}
+
 /** Descripción corta de la mecánica: lo que diría el cartel. */
 export function describirOferta(o) {
   switch (o.tipo) {
@@ -356,6 +427,7 @@ export function describirOferta(o) {
     case 'segunda_unidad': return `2ª unidad al ${o.porcentaje}%`;
     case 'pack': return `${o.lleva} por $${o.precio}`;
     case 'combo': return `Combo por $${o.precio}`;
+    case 'cantidad': return `Llevando ${o.lleva} o más, ${o.precio > 0 ? `$${o.precio} c/u` : textoPosicion(o.porcentaje)}`;
     case 'ticket': return `${o.porcentaje}% al ticket desde $${o.montoMinimo}`;
     default: return o.tipo;
   }

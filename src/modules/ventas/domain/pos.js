@@ -491,12 +491,14 @@ function recalcularPrecios(estado) {
     const medios = p ? (mediosDe.get(p.ofertaId) ?? '') : '';
     const igual = p
       ? r.ofertaId === p.ofertaId && r.ofertaDescuento === p.descuento && (r.ofertaMedios ?? '') === medios
+        && (r.ofertaMejorQue ?? '') === (p.mejorQue ?? '')
       : !r.ofertaId && !(r.ofertaDescuento > 0);
     if (igual) return r;
     cambio = true;
+    /* `ofertaMejorQue`: otra promo también le tocaba y ganó esta (la caja lo dice, 14/12/2026). */
     return p
-      ? { ...r, ofertaId: p.ofertaId, oferta: p.oferta, ofertaDescuento: p.descuento, ofertaDetalle: p.detalle ?? '', ofertaMedios: medios }
-      : { ...r, ofertaId: null, oferta: '', ofertaDescuento: 0, ofertaDetalle: '', ofertaMedios: '' };
+      ? { ...r, ofertaId: p.ofertaId, oferta: p.oferta, ofertaDescuento: p.descuento, ofertaDetalle: p.detalle ?? '', ofertaMedios: medios, ofertaMejorQue: p.mejorQue ?? '' }
+      : { ...r, ofertaId: null, oferta: '', ofertaDescuento: 0, ofertaDetalle: '', ofertaMedios: '', ofertaMejorQue: '' };
   });
 
   /*

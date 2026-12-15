@@ -181,6 +181,8 @@ export const ventasApi = {
   /** El costo real de cada artículo y el margen de los últimos 30 días, para la rentabilidad de la vista previa (`ocultos` = sin permiso de ver costos). */
   ofertasCostos: () => httpClient.get('/ofertas/costos'),
   crearOferta: (o) => httpClient.post('/ofertas', o),
+  /** Los precios de una promo por cantidad mientras se arma: minorista, mayorista y el de la promo por producto (0259). */
+  preciosPromoCantidad: (d) => httpClient.post('/ofertas/cantidad/precios', d),
   /*
    * Puente con el vigía de fechas (Almacén › Vencimientos). Vive acá porque el
    * MOTOR de ofertas es uno solo y está en este módulo: el vencimiento manda el

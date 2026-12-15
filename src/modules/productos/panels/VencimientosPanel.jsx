@@ -47,7 +47,7 @@ const PESTANAS = [
   { id: 'reportes', label: 'Reportes' },
 ];
 
-/** Estado de la oferta → color, igual que en Ventas › Ofertas. */
+/** Estado de la oferta → color, igual que en Ventas › Acciones de descuentos. */
 const PILL_OFERTA = {
   vigente: { pill: 'est-recibida', label: 'Vigente' },
   programada: { pill: 'est-pendiente', label: 'Programada' },
@@ -678,7 +678,7 @@ function TabOfertas({ cruce, registros, recargar }) {
           </strong>
           <div className={s.hint} style={{ marginTop: 4 }}>
             Es lo más urgente de esta pantalla: se está vendiendo con descuento algo vencido.
-            Apagá la oferta en Ventas › Ofertas y procesá el registro acá.
+            Apagá la oferta en Ventas › Acciones de descuentos y procesá el registro acá.
           </div>
         </div>
       )}

@@ -8,7 +8,7 @@
  * Las secciones y sus responsabilidades:
  *
  *   - OFERTAS: las promos que llegan al sitio (solo las que valen para la
- *     lista Mayorista). Solo lectura: se editan en Ventas › Ofertas.
+ *     lista Mayorista). Solo lectura: se editan en Ventas › Acciones de descuentos.
  *   - CONTENIDO: los slides de la portada, el banner y las imágenes de
  *     categorías y marcas.
  *   - ESTADÍSTICAS: visitas, qué se mira y qué se busca.
@@ -128,7 +128,7 @@ function OfertasWebPanel({ avisar }) {
       </Table>
 
       <div className={cx(s.callout, s.info)}>
-        Las ofertas se crean y editan en <strong>Ventas › Ofertas</strong>. Para que una promo
+        Las ofertas se crean y editan en <strong>Ventas › Acciones de descuentos</strong>. Para que una promo
         llegue al sitio tiene que estar <strong>activa</strong> y valer para toda lista
         (desmarcar &ldquo;solo precio de mostrador&rdquo;). Combos y descuentos de ticket no
         se muestran en la tienda online.

@@ -700,6 +700,28 @@ const PLANILLA = {
 };
 const ALTO_SIMPLE = PLANILLA.minimo + PLANILLA.extra;
 
+/**
+ * EL CARTEL DE LA PROMO POR CANTIDAD (14/12/2026, pedido del dueño): una hoja
+ * para la góndola con lo que se lee de lejos —«Llevando 3 o más», que se pueden
+ * combinar— y el precio de cada producto con el de antes tachado. `productos`:
+ * `[{ nombre, normal, promo }]` con los precios ya formateados.
+ */
+export function cuerpoCartelPromo({ lleva, productos, condiciones = [] }) {
+  const varios = productos.length > 1;
+  const filas = productos.map((p) => `<tr>
+      <td style="font-size:20px;font-weight:700;padding:8px 6px">${esc(p.nombre)}</td>
+      <td style="text-align:right;white-space:nowrap;padding:8px 6px">
+        <span style="text-decoration:line-through;color:#777;font-size:16px;margin-right:10px">${esc(p.normal)}</span>
+        <span style="font-size:30px;font-weight:900">${esc(p.promo)}</span><span style="font-size:15px"> c/u</span>
+      </td></tr>`).join('');
+  return `<div style="text-align:center;margin:10px 0 18px">
+      <div style="font-size:54px;font-weight:900;line-height:1.05;letter-spacing:-0.01em">LLEVANDO ${esc(lleva)} O MÁS</div>
+      ${varios ? '<div style="font-size:22px;font-weight:700;margin-top:6px">¡Podés combinar sabores!</div>' : ''}
+    </div>
+    <table style="width:100%;border-collapse:collapse;border-top:2px solid #000;border-bottom:2px solid #000">${filas}</table>
+    ${condiciones.length ? `<div style="margin-top:14px;font-size:16px;text-align:center">${condiciones.map(esc).join(' · ')}</div>` : ''}`;
+}
+
 /** Mide con la letra de la hoja (canvas del navegador); sin navegador, por letras. */
 export function medidorPlanilla() {
   const ctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;

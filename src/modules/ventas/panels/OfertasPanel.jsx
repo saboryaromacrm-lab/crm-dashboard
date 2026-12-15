@@ -24,6 +24,12 @@
  * apaga que lo que está por vencer entre solo en oferta (las reglas de Almacén
  * › Vencimientos). Apagarlo saca en el acto las automáticas; las armadas a mano
  * no se tocan. Se lee de la config fresca, no de la del arranque del módulo.
+ *
+ * ACCIONES DE DESCUENTOS Y PROMOS POR CANTIDAD (14/12/2026, pedido del dueño):
+ * la pestaña se llama «Acciones de descuentos» y tiene una sección exclusiva
+ * para las promos por cantidad (0259): «desde 3 unidades, mezclando sabores, a
+ * un precio entre el minorista y el mayorista». Misma lista, filtros y uso; la
+ * sección muestra el precio de cada producto, la ganancia y el cartel.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -32,6 +38,8 @@ import { useVentas } from '../context/VentasContext.jsx';
 import { ventasApi, errorMsg } from '../services/ventas.api.js';
 import { TIPOS_OFERTA, MEDIOS_PAGO } from '../domain/constants.js';
 import { describirOferta } from '../domain/ofertas.js';
+import { porQueSinPromo } from '../domain/promoCantidad.js';
+import { cuerpoCartelPromo, imprimirDocumento } from '@core/services/imprimir.js';
 import { FILTROS_ESTADO, FILTROS_ORIGEN, ORDENES_OFERTA, correEnSucursal, cuandoDias, situacionOferta, textoSituacion } from '../domain/ofertasLista.js';
 import { PanelHead, Table, Btn, usePaginado, money, num, s } from '../components/ui.jsx';
 import { puedeIrALaTienda } from '../components/modals/OfertaModals.jsx';
@@ -170,6 +178,29 @@ export function OfertasPanel() {
     openModal('ofertaForm', { oferta, items, universo, ofertasActivas: catalogo?.ofertas ?? [], onListo: cargar, vencimiento });
 
   /**
+   * Cada producto de una promo por cantidad con sus precios (los cotiza el
+   * servidor). Sale del grupo, no de los precios: el que no se pudo cotizar
+   * también figura, con el porqué.
+   */
+  const preciosDeCantidad = (o) => o.alcances.filter((a) => a.tipo === 'producto').map((a) => ({
+    id: a.refId, nombre: nombreDe(a), pc: o.preciosCantidad?.[a.refId],
+  }));
+
+  /** El cartel para la góndola: «Llevando 3 o más», cada producto con su precio de antes tachado. */
+  const imprimirCartel = async (o) => {
+    const productos = preciosDeCantidad(o).filter((p) => p.pc?.promo > 0)
+      .map((p) => ({ nombre: p.nombre, normal: money(p.pc.minorista), promo: money(p.pc.promo) }));
+    if (!productos.length) { toast('Ningún producto de la promo tiene precio de promo: no hay cartel que imprimir.', 'err'); return; }
+    const condiciones = [
+      o.mediosPago && `Pagando con ${o.mediosPago.split(',').map((m) => (MEDIOS_PAGO[m.trim()] || m).toLowerCase()).join(' o ')}`,
+      cuandoDias(o.dias),
+      o.hasta && `Válido hasta el ${fecha(o.hasta)}`,
+    ].filter(Boolean);
+    const ok = await imprimirDocumento('cartelPromo', { titulo: o.nombre, cuerpo: cuerpoCartelPromo({ lleva: o.lleva, productos, condiciones }) });
+    if (!ok) toast('El navegador bloqueó la ventana de impresión: permitíla y volvé a tocar «Cartel».', 'err');
+  };
+
+  /**
    * `?nuevaOferta=<id de vencimiento>`: el vigía de fechas manda acá con el
    * formulario lleno. La API arma el borrador (es la que sabe las reglas: no se
    * ofrece lo vencido, ni lo ya ofertado, ni lo archivado) y esta pantalla solo
@@ -204,6 +235,10 @@ export function OfertasPanel() {
     return m;
   }, [venc]);
 
+  /* La sección: las ofertas de siempre o las promos por cantidad (14/12/2026). */
+  const [seccion, setSeccion] = useState(searchParams.get('seccion') === 'cantidad' ? 'cantidad' : 'ofertas');
+  const enCantidad = seccion === 'cantidad';
+  const deLaSeccion = (o) => (o.tipo === 'cantidad') === enCantidad;
   /* Los filtros. Arranca en las vigentes: es lo que se mira todos los días. */
   const [estado, setEstado] = useState('vigentes');
   const [origen, setOrigen] = useState('');
@@ -221,11 +256,22 @@ export function OfertasPanel() {
   const sinEstado = useMemo(() => {
     const ql = q.trim().toLowerCase();
     const pasaOrigen = FILTROS_ORIGEN.find(([k]) => k === origen)[2];
-    return conSituacion.filter((o) => pasaOrigen(o) && (!tipo || o.tipo === tipo) && correEnSucursal(o, sucursalId)
+    return conSituacion.filter((o) => deLaSeccion(o) && pasaOrigen(o) && (!tipo || o.tipo === tipo) && correEnSucursal(o, sucursalId)
       && (!ql || `${o.nombre} ${alcanceLegible(o)}`.toLowerCase().includes(ql)));
     // alcanceLegible depende del catálogo (universo), que entra por `universo`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conSituacion, origen, tipo, sucursalId, q, universo]);
+  }, [conSituacion, origen, tipo, sucursalId, q, universo, enCantidad]);
+  const enCadaSeccion = useMemo(() => ({
+    cantidad: (ofertas ?? []).filter((o) => o.tipo === 'cantidad').length,
+    ofertas: (ofertas ?? []).filter((o) => o.tipo !== 'cantidad').length,
+  }), [ofertas]);
+  const cambiarSeccion = (k) => {
+    setSeccion(k);
+    setTipo('');
+    const sp = new URLSearchParams(searchParams);
+    if (k === 'cantidad') sp.set('seccion', 'cantidad'); else sp.delete('seccion');
+    setSearchParams(sp, { replace: true });
+  };
   const cuantas = useMemo(() => Object.fromEntries(FILTROS_ESTADO.map(([k, , f]) => [k, sinEstado.filter((o) => f(o.sit)).length])), [sinEstado]);
   const filtradas = useMemo(() => {
     const f = FILTROS_ESTADO.find(([k]) => k === estado)[2];
@@ -238,11 +284,14 @@ export function OfertasPanel() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--crm-space-4)' }}>
       <PanelHead
-        title="Ofertas"
-        desc="Las mecánicas por cantidad (3×2, 2ª unidad, pack, combo) se aplican solas en la caja; la de monto del ticket se sugiere y el cajero la aplica con un clic. Por renglón gana UNA sola: la de mayor beneficio."
+        title="Acciones de descuentos"
+        desc={enCantidad
+          ? 'Desde N unidades del grupo (se combinan sabores), un precio entre el minorista y el mayorista. Corre en todas las cajas y en la tienda minorista, solo con el precio de mostrador. Si el cliente llega al mayorista o le toca otra oferta, gana la más barata y la caja lo dice.'
+          : 'Las mecánicas por cantidad (3×2, 2ª unidad, pack, combo) se aplican solas en la caja; la de monto del ticket se sugiere y el cajero la aplica con un clic. Por renglón gana UNA sola: la de mayor beneficio.'}
         actions={(
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {autoVenc !== null && (
+            {enCantidad && <Btn variant="btn-primary" onClick={() => abrirForm({ tipo: 'cantidad', lleva: 3, porcentaje: 50 })}>+ Promo por cantidad</Btn>}
+            {!enCantidad && autoVenc !== null && (
               <label
                 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, cursor: cambiandoAuto ? 'wait' : 'pointer' }}
                 title="Lo que está por vencer entra solo en oferta, con las reglas de Almacén › Vencimientos › Reglas y rentabilidad. Las ofertas armadas a mano no dependen de esto."
@@ -255,10 +304,18 @@ export function OfertasPanel() {
                 <span className={s.muted} style={{ fontWeight: 400 }}>{autoVenc ? 'prendidas' : 'apagadas'}</span>
               </label>
             )}
-            <Btn variant="btn-primary" onClick={() => abrirForm(null)}>+ Oferta</Btn>
+            {!enCantidad && <Btn variant="btn-primary" onClick={() => abrirForm(null)}>+ Oferta</Btn>}
           </div>
         )}
       />
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="tablist" aria-label="Sección">
+        {[['ofertas', 'Ofertas'], ['cantidad', 'Promos por cantidad']].map(([k, label]) => (
+          <Btn key={k} variant={seccion === k ? 'btn-primary' : 'btn-ghost'} role="tab" aria-selected={seccion === k} onClick={() => cambiarSeccion(k)}>
+            {label} ({enCadaSeccion[k]})
+          </Btn>
+        ))}
+      </div>
 
       {/* Lo único urgente que esta pantalla puede resolver: apagar una oferta
           que está descontando mercadería que YA venció. */}
@@ -297,10 +354,12 @@ export function OfertasPanel() {
           type="search" placeholder="Buscar por nombre, producto o marca…" value={q} onChange={(e) => setQ(e.target.value)}
           aria-label="Buscar oferta" style={{ flex: '1 1 220px', maxWidth: 320 }}
         />
-        <select aria-label="Mecánica" className={s['select-inline']} value={tipo} onChange={(e) => setTipo(e.target.value)}>
-          <option value="">Todas las mecánicas</option>
-          {Object.entries(TIPOS_OFERTA).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
-        </select>
+        {!enCantidad && (
+          <select aria-label="Mecánica" className={s['select-inline']} value={tipo} onChange={(e) => setTipo(e.target.value)}>
+            <option value="">Todas las mecánicas</option>
+            {Object.entries(TIPOS_OFERTA).filter(([k]) => k !== 'cantidad').map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+          </select>
+        )}
         <select aria-label="Local" className={s['select-inline']} value={sucursalId} onChange={(e) => setSucursalId(e.target.value)}>
           <option value="">Todos los locales</option>
           {(sucursales ?? []).filter((x) => x.activa !== false).map((x) => <option key={x.id} value={x.id}>Corren en {x.nombre}</option>)}
@@ -324,7 +383,8 @@ export function OfertasPanel() {
           { h: 'Uso' }, { h: 'Creada por' }, { h: 'Estado' }, { h: 'Acciones' },
         ]}
         empty={ofertas === null ? 'Cargando…'
-          : (ofertas ?? []).length ? 'Ninguna oferta con esos filtros.' : 'Sin ofertas todavía. Creá la primera.'}
+          : enCadaSeccion[seccion] ? 'Ninguna con esos filtros.'
+            : enCantidad ? 'Sin promos por cantidad todavía. Creá la primera con «+ Promo por cantidad».' : 'Sin ofertas todavía. Creá la primera.'}
         pag={pag}
       >
         {pag.visibles.map((o) => {
@@ -357,13 +417,27 @@ export function OfertasPanel() {
                 {TIPOS_OFERTA[o.tipo]?.label ?? o.tipo}
                 <div className={s.muted} style={{ fontSize: 12 }}>{describirOferta(o).replace(/\$(\d+)/, (_, n) => money(Number(n)))}</div>
               </td>
-              <td style={{ maxWidth: 260 }}>{alcanceLegible(o)}</td>
+              <td style={{ maxWidth: 320 }}>
+                {o.tipo === 'cantidad' ? preciosDeCantidad(o).map(({ id, nombre, pc }) => (
+                  <div key={id} style={{ fontSize: 12.5 }}>
+                    {nombre}:{' '}
+                    {pc?.promo > 0
+                      ? <><span className={s.muted} style={{ textDecoration: 'line-through' }}>{money(pc.minorista)}</span> <strong>{money(pc.promo)}</strong></>
+                      : <span className={s.muted}>no le corre: {porQueSinPromo(pc)}</span>}
+                  </div>
+                )) : alcanceLegible(o)}
+              </td>
               <td style={{ maxWidth: 220 }}>{condiciones(o)}</td>
               <td style={{ whiteSpace: 'nowrap' }}>
                 {o.uso?.renglones ? (
                   <>
                     <strong>{num(o.uso.unidades, 3)}</strong> vendidas
                     <div className={s.muted} style={{ fontSize: 12 }}>{money(o.uso.descuento)} de descuento</div>
+                    {o.uso.margen != null && (
+                      <div className={s.muted} style={{ fontSize: 12 }} title={`Vendido a precio lleno habría dejado ${money(o.uso.gananciaSinPromo)} (sin IVA, costo real)`}>
+                        ganancia {money(o.uso.ganancia)} ({num(o.uso.margen, 1)} %)
+                      </div>
+                    )}
                     <div className={s.muted} style={{ fontSize: 12 }}>última: {fechaDia(o.uso.ultimo)}</div>
                   </>
                 ) : <span className={s.muted}>Sin ventas</span>}
@@ -379,6 +453,7 @@ export function OfertasPanel() {
               <td>
                 <div className={s['row-actions']}>
                   <Btn small onClick={() => abrirForm(o)}>Editar</Btn>
+                  {o.tipo === 'cantidad' && <Btn small onClick={() => imprimirCartel(o)} title="Imprimir el cartel para la góndola">Cartel</Btn>}
                   {puedeIrALaTienda(o) && (est.id === 'vigente' || est.id === 'programada') && (
                     <Btn small onClick={() => openModal('linkTiendaOferta', { oferta: o })} title="El link para compartir la oferta en la tienda online">
                       Link tienda

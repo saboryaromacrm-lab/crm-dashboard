@@ -6,7 +6,7 @@
  * Asesor (`Asesor`), con lo suyo:
  *   · En el informe: las PROPUESTAS, cada una con lo que el sistema calculó
  *     (precio con la promoción, costo y margen, con los precios de hoy) y el
- *     botón «Crear oferta», que la deja DESACTIVADA en Ventas › Ofertas para
+ *     botón «Crear oferta», que la deja DESACTIVADA en Ventas › Acciones de descuentos para
  *     revisarla y activarla (la IA nunca activa nada). Y el plan de fechas.
  *   · En la configuración: «Tus fechas», las que el calendario no conoce
  *     (aniversario del local, fiesta del pueblo…).
@@ -34,7 +34,7 @@ const DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 const pct = (n) => (n == null ? '—' : `${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`);
 const dia = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') ? new Date(`${d}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '—');
 
-/** Lo que diría el cartel (mismas palabras que Ventas › Ofertas). */
+/** Lo que diría el cartel (mismas palabras que Ventas › Acciones de descuentos). */
 function mecanica(p) {
   switch (p.tipo) {
     case 'porcentaje': return `${p.porcentaje} % de descuento`;
@@ -97,7 +97,7 @@ function PropuestasYCalendario({ informe, onCambio }) {
       {inf.propuestas?.length > 0 && (
         <Bloque
           titulo={`Promociones que propone (${inf.propuestas.length})`}
-          sub="Los números de cada una los calcula el sistema con los precios y costos de hoy (precios finales, márgenes sin IVA). «Crear oferta» la deja cargada y DESACTIVADA en Ventas › Ofertas: la revisás y la activás vos."
+          sub="Los números de cada una los calcula el sistema con los precios y costos de hoy (precios finales, márgenes sin IVA). «Crear oferta» la deja cargada y DESACTIVADA en Ventas › Acciones de descuentos: la revisás y la activás vos."
         >
           {inf.propuestas.map((p, i) => <Propuesta key={i} p={p} i={i} informeId={informe.id} accion={informe.acciones?.[i]} onCambio={onCambio} />)}
         </Bloque>
@@ -182,7 +182,7 @@ function Propuesta({ p, i, informeId, accion, onCambio }) {
         ) : !puedeCrear ? (
           <span className={s.hint} style={{ margin: 0 }}>Para crearla hace falta el permiso de Ofertas.</span>
         ) : sinProductos ? (
-          <span className={s.hint} style={{ margin: 0 }}>Sin productos identificados: cargala a mano en Ventas › Ofertas.</span>
+          <span className={s.hint} style={{ margin: 0 }}>Sin productos identificados: cargala a mano en Ventas › Acciones de descuentos.</span>
         ) : (
           <Btn variant="btn-primary" small onClick={crear} disabled={creando}>{creando ? 'Creando…' : 'Crear oferta (desactivada)'}</Btn>
         )}

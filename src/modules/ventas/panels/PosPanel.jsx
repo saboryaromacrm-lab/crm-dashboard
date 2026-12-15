@@ -18,7 +18,7 @@ import {
 
 /** Los orígenes de una puerta al mayorista: para avisar cuando un renglón vuelve a minorista. */
 const ORIGENES_PUERTA = new Set(['cliente', 'auto', 'marca', 'bulto', 'monto']);
-import { sugerenciasOfertaTicket } from '../domain/ofertas.js';
+import { faltantesPromoCantidad, sugerenciasOfertaTicket } from '../domain/ofertas.js';
 import {
   Table, PanelHead, Btn, ModalShell, Paginador, usePaginado, money, num, fmtFechaHora, s,
 } from '../components/ui.jsx';
@@ -529,6 +529,7 @@ function Ticket({ renglones, dispatch, permitirStockNegativo, descuentoMax, sinD
                     <div className={p.ofertaBadge} title={r.ofertaDetalle || r.oferta}>
                       {r.oferta} · −{money(r.ofertaDescuento)}
                       {r.ofertaMedios && <> · <strong>solo {r.ofertaMedios.split(',').map((m) => (MEDIOS_PAGO[m] || m).toLowerCase()).join(' o ')}</strong></>}
+                      {r.ofertaMejorQue && <> · mejor que «{r.ofertaMejorQue}»</>}
                     </div>
                   )}
                   {/* Y el descuento con nombre, en el mismo lugar y por el
@@ -1197,6 +1198,15 @@ export function PosPanel() {
   const faltantes = useMemo(
     () => faltantesMayorista(ticket.renglones, preciosDe, ctxMayorista),
     [ticket.renglones, preciosDe, ctxMayorista],
+  );
+  /** La promo por cantidad a la que le falta poco (sin las que el cajero sacó de este ticket). */
+  const cercaPromo = useMemo(
+    () => faltantesPromoCantidad(
+      ticket.renglones,
+      (catalogoRaw?.ofertas ?? []).filter((o) => !(ticket.ofertasQuitadas ?? []).includes(o.id)),
+      { ahora: new Date(), sucursalId },
+    ),
+    [catalogoRaw, ticket.renglones, ticket.ofertasQuitadas, sucursalId],
   );
 
   /** Aplica (o quita) el precio mayorista. El motor reasigna los renglones. */
@@ -1925,6 +1935,21 @@ export function PosPanel() {
                 ))}
               </div>
             )}
+            {/* Y la PROMO POR CANTIDAD: cuántas faltan y a cuánto sale cada una. */}
+            {cercaPromo.length > 0 && (
+              <div className={p.empujon}>
+                <span className={p.empujonTexto}>
+                  Cerca de la <strong>promo</strong>:
+                </span>
+                {cercaPromo.map((f) => (
+                  <span key={f.ofertaId} className={p.empujonTexto}>
+                    · {f.oferta}: con <strong>{f.faltan} más</strong> (se combinan sabores)
+                    {f.precio ? <>, cada una sale <strong>{money(f.precio)}</strong></> : ', todas pasan al precio de la promo'}
+                    {f.medios && <> pagando {f.medios.split(',').map((m) => (MEDIOS_PAGO[m] || m).toLowerCase()).join(' o ')}</>}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className={p.regTicketScroll} ref={ticketScrollRef}>
               <Ticket
@@ -2063,6 +2088,7 @@ export function PosPanel() {
                     <li key={r.uid}>
                       {r.nombre} × {num(r.cantidad)} → {r.lista}
                       <span className={s.muted}> · {ORIGEN_LISTA[r.origen]?.label?.toLowerCase() || r.motivo}</span>
+                      {r.reemplaza && <span className={s.muted}> · sale más barato que la promo «{r.reemplaza}» y la reemplaza</span>}
                     </li>
                   ))}
                   {sugerencia.renglones.length > 4 && <li className={s.muted}>y {sugerencia.renglones.length - 4} más</li>}

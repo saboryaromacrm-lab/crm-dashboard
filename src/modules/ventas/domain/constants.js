@@ -129,6 +129,10 @@ export const TIPOS_OFERTA = {
     label: 'Combo de productos', campos: ['precio'], alcance: false,
     ayuda: 'Productos DISTINTOS que juntos valen un precio de conjunto. Las unidades del combo no cuentan para otras promos.',
   },
+  cantidad: {
+    label: 'Promo por cantidad (desde N, mezclando sabores)', campos: ['lleva'], alcance: true,
+    ayuda: 'Desde N unidades del grupo (se suman distintos sabores), un precio entre el minorista y el mayorista. Solo en la lista minorista.',
+  },
   ticket: {
     label: '% al total del ticket', campos: ['porcentaje', 'montoMinimo'], alcance: false,
     ayuda: 'Desde un monto de compra, un % a todo el ticket. Se SUGIERE en la caja (nunca sola) y puede exigir medio de pago.',

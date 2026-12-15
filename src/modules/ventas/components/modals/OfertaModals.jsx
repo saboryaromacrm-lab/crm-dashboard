@@ -15,6 +15,7 @@ import { describirOferta } from '../../domain/ofertas.js';
 import { competidorasDe, faltaParaMedir, simularAlcance, simularCombo, simularTicket, unidadesQueDisparan } from '../../domain/impactoOferta.js';
 import { Btn, ModalShell, money, s } from '../ui.jsx';
 import { DiasSemana } from '../DiasSemana.jsx';
+import { CamposCantidad, GrupoCantidad, parametrosCantidad, usePreciosCantidad } from './PromoCantidad.jsx';
 import { env } from '@core/config/env.js';
 
 /** «efectivo» / «efectivo o transferencia», como lo dice la caja. */
@@ -465,7 +466,7 @@ function FichaVencimiento({ v }) {
 }
 
 export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActivas = [], onListo, vencimiento = null }) {
-  const { closeModal, openModal, act, toast, sucursales, listasCatalogo } = useVentas();
+  const { closeModal, openModal, act, toast, sucursales, listasCatalogo, config } = useVentas();
   const editando = !!oferta?.id;
   /* Las listas del formato de venta, para elegir sobre cuáles corre (0065). */
   const listas = listasCatalogo?.listas ?? [];
@@ -520,6 +521,18 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const meta = TIPOS_OFERTA[f.tipo];
 
+  /*
+   * LA PROMO POR CANTIDAD (14/12/2026): corre solo sobre la lista minorista (el
+   * servidor la fuerza igual) y su precio lo cotiza el servidor; la vista previa
+   * de siempre la mide con esos precios, como la va a cobrar la caja.
+   */
+  const deCantidad = f.tipo === 'cantidad';
+  const listaBase = listas.find((l) => (l.listaId ?? l.id) === config?.listaBaseId) ?? null;
+  const pc = deCantidad ? parametrosCantidad(f) : null;
+  const { precios: preciosCantidad, error: errorPrecios } = usePreciosCantidad(
+    deCantidad ? alcances.map((a) => a.refId) : [], pc?.porcentaje ?? 0, pc?.precio ?? 0,
+  );
+
   /** La oferta como la ve el MOTOR, armada en vivo para la vista previa. */
   const enVivo = useMemo(() => ({
     id: -1,
@@ -535,7 +548,10 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
     incluyeFraccionados: f.incluyeFraccionados,
     alcances: alcances.map(({ tipo, refId }) => ({ tipo, refId })),
     componentes: componentes.map((c) => ({ productoId: c.productoId, cantidad: Number(c.cantidad) || 1 })),
-  }), [f, alcances, componentes]);
+    ...(deCantidad && {
+      ...pc, listas: String(listaBase?.listaId ?? listaBase?.id ?? ''), incluyeFraccionados: false, preciosCantidad,
+    }),
+  }), [f, alcances, componentes, deCantidad, pc?.porcentaje, pc?.precio, listaBase, preciosCantidad]);
 
   const toggleMedio = (m) => {
     const ya = f.mediosPago.split(',').map((x) => x.trim()).filter(Boolean);
@@ -604,6 +620,7 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
       porVencer: f.porVencer,
       alcances: alcances.map(({ tipo, refId }) => ({ tipo, refId })),
       componentes: componentes.map((c) => ({ productoId: c.productoId, cantidad: Number(c.cantidad) || 1 })),
+      ...(deCantidad && { ...pc, porVencer: false }),
     };
     const promesa = editando ? ventasApi.editarOferta(oferta.id, dto) : ventasApi.crearOferta(dto);
     const res = await act(promesa, editando ? 'Oferta actualizada.' : 'Oferta creada.', { recargar: false });
@@ -630,7 +647,7 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
 
   return (
     <ModalShell
-      title={editando ? `Editar — ${oferta.nombre}` : 'Nueva oferta'}
+      title={editando ? `Editar — ${oferta.nombre}` : deCantidad ? 'Nueva promo por cantidad' : 'Nueva oferta'}
       onClose={closeModal}
       size="md"
       footer={[
@@ -652,17 +669,22 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
             <label>Nombre <span className={s.req}>*</span></label>
             <input value={f.nombre} placeholder="3×2 en yerbas" onChange={(e) => set({ nombre: e.target.value })} />
           </div>
-          <div className={s.field}>
-            <label>Mecánica</label>
-            <select value={f.tipo} onChange={(e) => set({ tipo: e.target.value })}>
-              {Object.entries(TIPOS_OFERTA).map(([id, t]) => <option key={id} value={id}>{t.label}</option>)}
-            </select>
-          </div>
+          {!deCantidad && (
+            <div className={s.field}>
+              <label>Mecánica</label>
+              <select value={f.tipo} onChange={(e) => set({ tipo: e.target.value })}>
+                {/* La promo por cantidad tiene su sección y su botón: acá no se elige. */}
+                {Object.entries(TIPOS_OFERTA).filter(([id]) => id !== 'cantidad').map(([id, t]) => <option key={id} value={id}>{t.label}</option>)}
+              </select>
+            </div>
+          )}
         </div>
         {meta?.ayuda && <div className={s.hint} style={{ margin: '-6px 0 10px' }}>{meta.ayuda}</div>}
 
+        {deCantidad && <CamposCantidad f={f} set={set} />}
+
         {/* --- Parámetros de la mecánica elegida --- */}
-        <div className={s['form-grid']}>
+        {!deCantidad && <div className={s['form-grid']}>
           {meta.campos.includes('porcentaje') && (
             <div className={s.field}>
               <label>{f.tipo === 'segunda_unidad' ? 'Descuento en la 2ª unidad (%)' : 'Descuento (%)'}</label>
@@ -693,10 +715,17 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
               <input type="number" min="0" step="100" value={f.montoMinimo} onChange={(e) => set({ montoMinimo: e.target.value })} />
             </div>
           )}
-        </div>
+        </div>}
 
         {/* --- Alcance / componentes --- */}
-        {meta.alcance && <AlcancePicker alcances={alcances} setAlcances={setAlcances} universo={universo} />}
+        {deCantidad && (
+          <GrupoCantidad
+            alcances={alcances} setAlcances={setAlcances} items={items} precios={preciosCantidad}
+            onPrimero={(it) => { if (!f.nombre.trim()) set({ nombre: `${Number(f.lleva) || 3} o más · ${it.marca || it.nombre}` }); }}
+          />
+        )}
+        {deCantidad && errorPrecios && <div className={cx(s.callout, s.warn)} style={{ margin: '0 0 10px' }}>No se pudieron calcular los precios: {errorPrecios}</div>}
+        {meta.alcance && !deCantidad && <AlcancePicker alcances={alcances} setAlcances={setAlcances} universo={universo} />}
 
         {f.tipo === 'combo' && (
           <div className={s.field}>
@@ -815,6 +844,12 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
             beneficio se sigue armando igual —se deja tildada solo la lista de
             mostrador— y ahora además se puede una promo SOLO para Mayorista 1,
             que con la tilde no había forma de expresar. */}
+        {deCantidad ? (
+          <div className={s.hint} style={{ margin: 0 }}>
+            Corre sobre el precio de <strong>{listaBase?.etiqueta || listaBase?.nombre || 'mostrador'}</strong>, en las cajas y en la tienda online.
+            Si el cliente llega al precio mayorista o le toca otra oferta, la caja le cobra lo más barato y lo dice.
+          </div>
+        ) : (
         <div className={s.field}>
           <label>Listas de precio</label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -835,21 +870,22 @@ export function OfertaFormModal({ oferta, items = [], universo = [], ofertasActi
               : 'Todas tildadas = corre sobre cualquier precio. Dejá solo la de mostrador para que un mayorista no reciba además la promo (el doble beneficio).'}
           </div>
         </div>
+        )}
 
         {/* Por vencimiento (0187): Ventas › Ofertas la filtra así. La que sale de
             Almacén › Vencimientos ya viene tildada. */}
-        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
+        {!deCantidad && <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
           <input type="checkbox" checked={f.porVencer} onChange={(e) => set({ porVencer: e.target.checked })} style={{ marginTop: 2 }} />
           <span>
             Oferta <strong>por vencimiento</strong>: para rematar mercadería que está por vencer. Sirve para
             encontrarla con el filtro de Ofertas; no cambia cómo descuenta.
           </span>
-        </label>
+        </label>}
 
         {/* El paquete fraccionado se cotiza solo, así que una oferta a la madre
             no lo alcanza salvo que se diga. Antes lo alcanzaba siempre, sin que
             nadie lo hubiera decidido. */}
-        {meta.alcance && alcances.some((a) => a.tipo !== 'presentacion') && (
+        {meta.alcance && !deCantidad && alcances.some((a) => a.tipo !== 'presentacion') && (
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
             <input
               type="checkbox" checked={f.incluyeFraccionados}

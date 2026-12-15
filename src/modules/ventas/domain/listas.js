@@ -141,6 +141,8 @@ export function contextoResolucion({ catalogo, cliente, renglones, aplicado = fa
     montoCumplido: monto?.modalidadId && umbral > 0 && total + 1e-9 >= umbral ? monto.modalidadId : null,
     totalPiso: total,
     aplicado: !!aplicado,
+    /** Sobre qué listas corre cada oferta (vacío = todas): pasarse al mayorista pierde la que no corre ahí. */
+    listasDeOferta: new Map((catalogo?.ofertas ?? []).map((o) => [o.id, String(o.listas ?? '')])),
   };
 }
 
@@ -225,13 +227,19 @@ export function sugerenciaMayorista(renglones, preciosDe, ctx) {
     if (r.listaManual) continue;
     const c = calificacion(r, preciosDe(r.key), ctx);
     if (!c || c.lista.listaId === r.listaId) continue;
-    const ahorro = ((Number(r.precioLista) || 0) - (Number(c.precio) || 0))
-      * (Number(r.cantidad) || 0) * (1 + (Number(r.iva) || 0) / 100);
+    /* Contra lo que paga HOY (14/12/2026): si su promo no corre en esa lista (la
+     * de cantidad es solo de mostrador), pasarse la pierde; se ofrece solo si
+     * igual sale más barato, y se dice qué promo reemplaza. */
+    const csv = r.ofertaDescuento > 0 ? (ctx.listasDeOferta?.get(r.ofertaId) ?? '') : '';
+    const pierde = !!csv && !csv.split(',').map(Number).includes(c.lista.listaId);
+    const ahorro = (((Number(r.precioLista) || 0) - (Number(c.precio) || 0)) * (Number(r.cantidad) || 0)
+      - (pierde ? Number(r.ofertaDescuento) || 0 : 0)) * (1 + (Number(r.iva) || 0) / 100);
     if (!(ahorro > 0.005)) continue;
     items.push({
       uid: r.uid, nombre: r.nombre, detalle: r.detalle, cantidad: r.cantidad,
       lista: c.lista.etiqueta || c.lista.nombre, modalidad: c.lista.modalidad || '',
       origen: c.origen, motivo: c.detalle, ahorro: Math.round(ahorro * 100) / 100,
+      reemplaza: pierde ? r.oferta : '',
     });
   }
   if (!items.length) return null;

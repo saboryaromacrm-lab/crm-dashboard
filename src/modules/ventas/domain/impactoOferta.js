@@ -47,13 +47,16 @@ export function faltaParaMedir(o) {
       return (o.componentes?.length ?? 0) >= 2 && o.precio > 0 ? null : 'Agregá al menos dos productos al combo y poné su precio.';
     case 'ticket':
       return pctOk && o.montoMinimo > 0 ? null : 'Completá el porcentaje y desde qué monto de ticket corre.';
+    case 'cantidad':
+      if (!(entero(o.lleva) && o.lleva >= 2)) return 'Poné desde cuántas unidades (2 o más).';
+      return o.precio > 0 || pctOk ? null : 'Elegí dónde cae el precio entre el minorista y el mayorista, o escribí el precio a mano.';
     default:
       return null;
   }
 }
 
 /** Las unidades justas para que la mecánica dispare (2ª unidad → 2, 3×2 → 3, pack de 6 → 6). */
-export const unidadesQueDisparan = (o) => (o.tipo === 'nxm' || o.tipo === 'pack' ? o.lleva : o.tipo === 'segunda_unidad' ? 2 : 1);
+export const unidadesQueDisparan = (o) => (o.tipo === 'nxm' || o.tipo === 'pack' || o.tipo === 'cantidad' ? o.lleva : o.tipo === 'segunda_unidad' ? 2 : 1);
 
 /**
  * La oferta lista para simular: QUÉ HACE la mecánica, no dónde ni cuándo. Se

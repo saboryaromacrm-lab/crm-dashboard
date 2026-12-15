@@ -161,6 +161,21 @@ test('sugerenciaMayorista: los renglones que cumplen, con el motivo y el ahorro 
   assert.equal(sugerenciaMayorista(renglones, preciosDe, ctxDe(renglones, { aplicado: true })), null, 'aceptado: ya no se ofrece');
 });
 
+test('sugerenciaMayorista contra la promo que tiene (14/12/2026): la que no corre en el mayorista se pierde', () => {
+  const r = { uid: 1, key: 'a', productoId: 5, marcaId: 9, cantidad: 12, unidadesPorBulto: 12, iva: 21, precioLista: 100, listaId: 1, nombre: 'Coca', oferta: '3 o más', ofertaId: 40 };
+  const conOfertas = (listas) => contextoResolucion({ catalogo: { ...catalogo, ofertas: [{ id: 40, listas }] }, renglones: [r], aplicado: false });
+  // Solo de mostrador y da $96 de descuento: el mayorista ahorra 120 − 96 = 24 netos, y la reemplaza.
+  const s1 = sugerenciaMayorista([{ ...r, ofertaDescuento: 96 }], () => sinMinimo, conOfertas('1'));
+  assert.equal(s1.renglones[0].ahorro, 29.04);
+  assert.equal(s1.renglones[0].reemplaza, '3 o más');
+  // Si la promo ya da más que el mayorista, no se ofrece.
+  assert.equal(sugerenciaMayorista([{ ...r, ofertaDescuento: 130 }], () => sinMinimo, conOfertas('1')), null);
+  // Una promo que sigue corriendo en el mayorista no se pierde: como antes.
+  const s3 = sugerenciaMayorista([{ ...r, ofertaDescuento: 96 }], () => sinMinimo, conOfertas(''));
+  assert.equal(s3.renglones[0].ahorro, 145.2);
+  assert.equal(s3.renglones[0].reemplaza, '');
+});
+
 test('faltantesMayorista: bultos y marcas pasada la mitad, los más cercanos primero', () => {
   const renglones = [
     { key: 'a', productoId: 5, marcaId: 7, cantidad: 9, unidadesPorBulto: 12, nombre: 'Coca 2L' },
