@@ -96,6 +96,19 @@ const KIND = {
   factura_mes: { label: 'Factura del mes', pill: null },
 };
 
+/*
+ * CÓMO SE ACORDÓ LA COMPRA (15/12/2026, pedido del dueño: Bavosi a veces se paga
+ * por adelantado y a veces en cuenta corriente). Se fija al cargar la factura y
+ * no cambia cuando después se paga. El ERP sabe si se saldó al cargarla o quedó
+ * debiendo; no distingue el pago anticipado del contado contra entrega, así que
+ * no se le pone un nombre que no puede asegurar. Solo se muestra en el
+ * proveedor que trabaja de las dos formas: en los demás no distingue nada.
+ */
+const CONDICION = {
+  cuenta_corriente: { label: 'Cta cte', pill: 'est-transito', title: 'Quedó debiendo al cargarla: se paga después, en cuenta corriente.' },
+  contado: { label: 'Contado / anticipado', pill: 'est-preparada', title: 'Se saldó al cargarla: con pagos hechos antes (anticipado) o pagándola en el momento.' },
+};
+
 /**
  * La etiqueta que manda la API ya empieza con el tipo del documento ("Factura A
  * 9999-00099001", "Gasto #1 · …", "Pago (efectivo)"). Se la parte en dos: la
@@ -354,6 +367,12 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
     // acumuló, así la columna Saldo cierra renglón a renglón.
     return conSaldo.reverse();
   }, [d]);
+
+  /* ¿Trabaja de las dos formas? Recién ahí la condición de cada factura dice algo. */
+  const dosCondiciones = useMemo(
+    () => new Set((d?.movs ?? []).map((m) => m.condicionPago).filter(Boolean)).size > 1,
+    [d],
+  );
 
   const filtrados = useMemo(() => {
     const t = buscar.trim().toLowerCase();
@@ -628,6 +647,11 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
               <td style={{ whiteSpace: 'nowrap' }} title="Cuándo se cargó en el sistema">{fechaAsentado(m.asentado)}<HaceDias fecha={m.asentado} /></td>
               <td>
                 <Pill pill={k.pill} label={m.kind === 'factura_mes' ? k.label : (tag || k.label)} /> {m.kind === 'factura_mes' ? m.etiqueta.replace(/^Factura /, '') : resto}
+                {dosCondiciones && CONDICION[m.condicionPago] && (
+                  <span title={CONDICION[m.condicionPago].title} style={{ marginLeft: 6 }}>
+                    <Pill pill={CONDICION[m.condicionPago].pill} label={CONDICION[m.condicionPago].label} />
+                  </span>
+                )}
                 {m.detalle && <div className={s.hint} style={{ margin: 0 }}>{m.detalle}</div>}
                 {(m.formas?.length ?? 0) > 1 && (
                   <div className={s.hint} style={{ margin: 0 }}>
@@ -662,6 +686,13 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
                   <div style={{ fontSize: 12.5 }}>
                     <strong>Aplicado a:</strong>{' '}
                     {partesAplicadas(m.aplicadoA, m.sinAplicar).map((x) => (x.importe == null ? x.etiqueta : `${x.etiqueta} (${money(x.importe)})`)).join(' · ')}
+                  </div>
+                )}
+                {/* Con qué se pagó (15/12/2026): el reverso de «Aplicado a», con las NC que la descuentan. */}
+                {m.pagadaCon?.length > 0 && (
+                  <div style={{ fontSize: 12.5 }}>
+                    <strong>{m.saldoDoc > EPS ? 'Pagada en parte con:' : 'Pagada con:'}</strong>{' '}
+                    {m.pagadaCon.map((x) => `${x.etiqueta} (${money(x.importe)})`).join(' · ')}
                   </div>
                 )}
                 {m.saldoDoc > EPS && (
