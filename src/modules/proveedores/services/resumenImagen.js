@@ -15,6 +15,7 @@
 import { configImpresion } from '@core/services/imprimir.js';
 import { fmtFechaHora, money } from '@modules/productos/domain/format.js';
 import { saldoCuenta } from '@modules/ventas/domain/cuentasProveedor.js';
+import { copiarImagen } from '@shared/utils/copiarImagen.js';
 
 const ANCHO = 820;
 const PAD = 28;
@@ -148,28 +149,8 @@ export async function imagenResumenCuenta(cuenta, pagos) {
   return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('No se pudo armar la imagen.'))), 'image/png'));
 }
 
-/**
- * Copia la imagen al portapapeles (para pegarla con Ctrl+V en WhatsApp). La
- * promesa va DENTRO del ClipboardItem: así el navegador cuenta el clic aunque
- * la imagen tarde en armarse. Si el navegador no deja copiar imágenes, se
- * descarga el archivo. Devuelve 'copiada' o 'descargada'.
- */
-export async function copiarImagenResumen(cuenta, pagos) {
-  const blob = imagenResumenCuenta(cuenta, pagos);
-  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      return 'copiada';
-    } catch { /* sin permiso o sin soporte: se descarga */ }
-  }
-  const url = URL.createObjectURL(await blob);
-  const a = document.createElement('a');
-  const nombre = String(cuenta.proveedorNombre || 'proveedor').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
-  a.href = url;
-  a.download = `transferencias-${nombre}-${new Date().toISOString().slice(0, 10)}.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return 'descargada';
+/** Copia la imagen al portapapeles (para pegarla en WhatsApp); si el navegador no deja, la descarga. */
+export function copiarImagenResumen(cuenta, pagos) {
+  const nombre = String(cuenta.proveedorNombre || 'proveedor').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+  return copiarImagen(imagenResumenCuenta(cuenta, pagos), `transferencias-${nombre}-${new Date().toISOString().slice(0, 10)}.png`);
 }

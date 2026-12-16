@@ -2,6 +2,7 @@ import { Fragment, useCallback, useMemo, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import { ModalDesdeAfuera } from '@modules/productos/components/ModalDesdeAfuera.jsx';
+import { FotoModal } from '@modules/depositos/components/DepositoModals.jsx';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { cantTxt, queTxt } from '../domain/diferencias.js';
@@ -335,6 +336,8 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
    * liquidación, ND o NC abre su detalle de Compras (sin facturar ni tomar pagos; anular sí, 27/11).
    * Con la misma llave que lo deja ver allá; la liquidación pide además la suya. */
   const [verComp, setVerComp] = useState(null);
+  /* El pago que nació de un depósito del colaborador (0262): su foto. */
+  const [fotoDeposito, setFotoDeposito] = useState(null);
   const traerComp = useCallback((store) => store.asegurarComprobante(verComp), [verComp]);
   const seAbre = (m) => (m.kind === 'comprobante' || m.kind === 'nc') && can('compras.facturacion')
     && (m.tipoDoc !== 'liquidacion' || can('liquidaciones'));
@@ -679,6 +682,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
                       m.sinAplicar > EPS ? `${money(m.sinAplicar)} sin aplicar` : null,
                       m.modificado ? `modificado${m.modificado.usuario ? ` por ${m.modificado.usuario}` : ''} el ${fmtFechaHora(m.modificado.fecha)}` : null,
                     ].filter(Boolean).join(' · ')}
+                    {m.depositoId && <> · <Btn small onClick={() => setFotoDeposito(m)}>Foto del depósito</Btn></>}
                   </div>
                 )}
                 {/* A qué papel fue el pago (30/11/2026): si no, hay que ir factura por factura para saberlo. */}
@@ -809,6 +813,13 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
         </>
       )}
 
+      {fotoDeposito && (
+        <FotoModal
+          d={{ id: fotoDeposito.depositoId, proveedor: p.nombre, importe: fotoDeposito.haber }}
+          version={fotoDeposito.id}
+          onCerrar={() => setFotoDeposito(null)}
+        />
+      )}
       {verComp != null && (
         <ModalDesdeAfuera
           tipo="comprobanteDetalle" props={{ id: verComp, soloLectura: true }}

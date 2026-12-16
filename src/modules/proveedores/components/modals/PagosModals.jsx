@@ -9,8 +9,10 @@ import {
 } from '../ui.jsx';
 import { DatosParaElBanco } from './EcheqsModals.jsx';
 import { AvisoSegundaConfirmacion, textoBoton, useSegundaConfirmacion } from '@modules/gastos/components/segundaConfirmacion.jsx';
+import { DEPOSITO_SIN_PEDIR, QueLoDeposite, faltaParaPedir, pedirDeposito } from '@modules/depositos/components/QueLoDeposite.jsx';
 import { CuentaPropiaSelect, cuentaDelPago, negocioDe, nombreCuentaElegida, useCuentasPropias } from '@shared/components/CuentaPropiaSelect.jsx';
 import { cubiertoALaCuenta, repartirPago } from '../../domain/pagosSinAplicar.js';
+import { repartirNotas } from '../../domain/notasSueltas.js';
 import { PARTE_VACIA } from '../../domain/partesPago.js';
 import { PartesPago } from '../PartesPago.jsx';
 import { CAMBIO as EDIT_CAMBIO, cuerpoEdicion, formDesdePago, huboCambios } from '../../domain/editarPago.js';
@@ -80,6 +82,11 @@ const CAMBIO = 'cambio';
  * plata sale de la caja central. Con «Sí» el pago va por el Cash Flow
  * (`/cashflow/pagos`): es el mismo pago —fletes, parte de Coffit, aviso de
  * repetido— y además queda el egreso en el libro, en una sola transacción.
+ *
+ * LAS NOTAS DE CRÉDITO SUELTAS (16/12/2026, pedido del dueño). La NC cargada
+ * sin factura bajaba el saldo pero ninguna factura, y al pagarlas se pagaba de
+ * más. Se listan como los fletes: tildadas, cada una se aplica ENTERA a una de
+ * las facturas tildadas (`repartirNotas`) y se resta de lo que sale.
  */
 export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], preseleccion = [], saldo = null, onChange }) {
   const { ctx, proveedores, act, closeModal, openModal, toast } = useProveedores();
@@ -87,6 +94,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     () => Object.fromEntries((preseleccion ?? []).map((k) => [k, true])),
   );
   const [fletesTildados, setFletesTildados] = useState({});
+  const [notasTildadas, setNotasTildadas] = useState({});
   const [importeLibre, setImporteLibre] = useState('');
   const [modo, setModo] = useState('simple');
   const [medio, setMedio] = useState('transferencia');
@@ -108,6 +116,8 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const [cuentaCoffitId, setCuentaCoffitId] = useState('');
   /* ¿La plata sale de la caja central (Cash Flow)? '' (sin contestar), 'si' o 'no'. */
   const [cajaCentral, setCajaCentral] = useState('');
+  /* «Que lo deposite» el colaborador (0262): con la caja central y depósito, se pide en vez de registrarlo. */
+  const [deposito, setDeposito] = useState(DEPOSITO_SIN_PEDIR);
   const { can } = usePermissions();
   const esCambio = modo === 'simple' && medio === CAMBIO;
   const conEcheq = modo === 'echeq';
@@ -134,7 +144,14 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     [fletesData],
   );
 
-  const aFavor = useMemo(() => cubiertoALaCuenta(todosLosDocs, saldo, claveDoc), [todosLosDocs, saldo]);
+  /* Las NC sin factura: se ofrecen abajo para aplicarlas, así que no cuentan como «plata a favor». */
+  const { data: notasData } = useResource(`notas-sueltas:${proveedor.id}`, () => provApi.notasSueltas(proveedor.id));
+  const notas = useMemo(() => notasData ?? [], [notasData]);
+  const sumaNotasSueltas = r2(notas.reduce((a, n) => a + n.total, 0));
+  const aFavor = useMemo(
+    () => cubiertoALaCuenta(todosLosDocs, saldo == null ? null : saldo + sumaNotasSueltas, claveDoc),
+    [todosLosDocs, saldo, sumaNotasSueltas],
+  );
   const cubre = (d) => aFavor.porDoc.get(claveDoc(d)) ?? 0;
   const docs = useMemo(() => todosLosDocs.filter((d) => (aFavor.porDoc.get(claveDoc(d)) ?? 0) < d.saldo - EPS), [todosLosDocs, aFavor]);
   const ocultos = todosLosDocs.length - docs.length;
@@ -152,6 +169,11 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const conEcheqHecho = elegidos.filter((d) => echeqsDeFactura(d).hechos.length);
   const fletesElegidos = useMemo(() => fletes.filter((f) => fletesTildados[f.id]), [fletes, fletesTildados]);
   const sumaFletes = r2(fletesElegidos.reduce((a, f) => a + f.saldo, 0));
+  const notasElegidas = useMemo(() => notas.filter((n) => notasTildadas[n.id]), [notas, notasTildadas]);
+  /* Las notas van primero (como en la API): lo que les queda a las facturas es lo que reparten los fletes. */
+  const repartoNotas = useMemo(() => repartirNotas(notasElegidas, elegidos, claveDoc), [notasElegidas, elegidos]);
+  const sumaNotas = r2(repartoNotas.lineas.reduce((a, x) => a + x.nota.total, 0));
+  const notaDe = new Map(repartoNotas.lineas.map((x) => [x.nota.id, x.doc]));
 
   /*
    * EL REPARTO DE LOS FLETES entre los documentos tildados, del más viejo al
@@ -160,7 +182,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
    * de decisión silenciosa que después nadie puede explicar mirando el mayor.
    */
   const repartoFletes = useMemo(() => {
-    const restante = new Map(elegidos.map((d) => [claveDoc(d), d.saldo]));
+    const restante = new Map(repartoNotas.restantePorDoc);
     const out = [];
     for (const f of fletesElegidos) {
       let falta = f.saldo;
@@ -179,10 +201,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       }
     }
     return { lineas: out, restantePorDoc: restante };
-  }, [elegidos, fletesElegidos]);
+  }, [elegidos, fletesElegidos, repartoNotas]);
 
-  /** Lo que hay que cubrir: lo tildado menos los fletes ya pagados. */
-  const aCubrir = elegidos.length ? r2(sumaElegidos - sumaFletes) : r2(importeLibre);
+  /** Lo que hay que cubrir: lo tildado menos las notas de crédito y los fletes ya pagados. */
+  const aCubrir = elegidos.length ? r2(sumaElegidos - sumaNotas - sumaFletes) : r2(importeLibre);
   /* De cada factura tildada, lo de Coffit (topeado por lo que le queda después del flete). */
   const restanteDe = (d) => repartoFletes.restantePorDoc.get(claveDoc(d)) ?? d.saldo;
   const partesCoffit = elegidos
@@ -207,7 +229,9 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const montoCoffit = todoCoffit ? importe : sumaCoffit;
   /* Los fletes no pueden superar lo tildado: sobraría flete sin documento
    * contra el cual imputarse y el pago quedaría en cero o negativo. */
-  const fleteExcedido = elegidos.length > 0 && sumaFletes - sumaElegidos > EPS;
+  const fleteExcedido = elegidos.length > 0 && sumaFletes - (sumaElegidos - sumaNotas) > EPS;
+  /* Una NC tildada que no entra entera en ninguna factura tildada de su letra: no se puede aplicar. */
+  const notasSinLugar = repartoNotas.sinLugar;
   /* Un pago vive en UNA bandeja (mercadería o gastos) y solo se aplica a
    * documentos de esa bandeja: mezclar los dos termina en un rechazo de la API
    * a mitad de camino, así que se corta acá con una explicación. */
@@ -248,21 +272,29 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     return { ...m, [k]: !m[k] };
   });
 
-  const soloFletes = elegidos.length > 0 && importe <= EPS && repartoFletes.lineas.length > 0;
+  /* Lo tildado lo cubren las notas y los fletes: no sale plata. */
+  const soloDescuentos = elegidos.length > 0 && importe <= EPS && (repartoFletes.lineas.length > 0 || repartoNotas.lineas.length > 0);
+  const lineasNotas = repartoNotas.lineas.map((x) => ({ notaId: x.nota.id, comprobanteId: x.doc.docId }));
+  const sumaDescuentos = r2(sumaNotas + sumaFletes);
+  /** «$X de notas de crédito y $Y de flete»: lo que se descuenta de lo tildado. */
+  const textoDescuentos = [sumaNotas > EPS && `${money(sumaNotas)} de notas de crédito`, sumaFletes > EPS && `${money(sumaFletes)} de flete`]
+    .filter(Boolean).join(' y ');
   /* Solo se pregunta a quien maneja el Cash Flow, y con un solo medio de efectivo o depósito. */
-  const preguntaCentral = can('gerencia.cashflow') && !conEcheq && !todoCoffit && !soloFletes
+  const preguntaCentral = can('gerencia.cashflow') && !conEcheq && !todoCoffit && !soloDescuentos
     && modo === 'simple' && (medio === 'efectivo' || medio === 'deposito' || esCambio);
   const desdeCentral = preguntaCentral && cajaCentral === 'si';
+  const pideDeposito = desdeCentral && medio === 'deposito' && deposito.activo;
   const delTurno = preguntaCentral ? turnoConPregunta : desdeCaja;
   const setDelTurno = preguntaCentral ? setTurnoConPregunta : setDesdeCaja;
   /* Sale plata: segunda confirmación + candado del doble clic (27/9/2026). */
   const conf = useSegundaConfirmacion(JSON.stringify([
     Object.keys(tildados).filter((k) => tildados[k]), Object.keys(fletesTildados).filter((k) => fletesTildados[k]),
-    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, delTurno, cambioPor, quienCoffit, cuentaCoffitId, cajaCentral,
+    Object.keys(notasTildadas).filter((k) => notasTildadas[k]),
+    importeLibre, modo, medio, cuentaId, formas, fecha, concepto, referencia, delTurno, cambioPor, quienCoffit, cuentaCoffitId, cajaCentral, deposito,
   ]));
   const validar = () => {
-    if (mezcla || fleteExcedido) return pagarDirecto(false, true);
-    if (soloFletes) return true;
+    if (mezcla || fleteExcedido || notasSinLugar.length) return pagarDirecto(false, true);
+    if (soloDescuentos) return true;
     if (preguntaCoffit && !quien) {
       toast(hayMio ? `Elegí quién paga la parte de Coffit (${money(sumaCoffit)}).` : 'Elegí quién paga: Coffit o vos.', 'err');
       return false;
@@ -278,6 +310,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     if (todoCoffit) return true;
     if (esCambio && !cambioPor.trim()) { toast('Escribí quién hizo la transferencia (a quién le diste el efectivo).', 'err'); return false; }
     if (preguntaCentral && !cajaCentral) { toast('Contestá si la plata sale de la caja central (Cash Flow).', 'err'); return false; }
+    if (pideDeposito && faltaParaPedir(deposito)) { toast(faltaParaPedir(deposito), 'err'); return false; }
     if (modo !== 'simple') {
       if (!formas.some((x) => Number(x.importe) > 0)) { toast('Cargá al menos una parte del pago.', 'err'); return false; }
       if (Math.abs(sumaFormas - importe) > EPS) {
@@ -293,6 +326,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const hacerEcheq = () => {
     if (elegidos.some((d) => d.tipo === 'gasto')) { toast('Un echeq cubre facturas de mercadería: los gastos se pagan con otro medio.', 'err'); return; }
     if (fletesElegidos.length) { toast('Los fletes se descuentan con un pago: destildalos para pagar con echeq.', 'err'); return; }
+    if (notasElegidas.length) { toast('Las notas de crédito se aplican con un pago: destildalas para pagar con echeq.', 'err'); return; }
     openModal('echeq', {
       pagoDe: {
         proveedorId: proveedor.id,
@@ -309,6 +343,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       toast('Un pago va a facturas de mercadería O a gastos, no a los dos: son bandejas distintas. Hacé un pago para cada uno.', 'err');
       return false;
     }
+    if (notasSinLugar.length) {
+      toast(`${notasSinLugar.map((n) => n.etiqueta).join(', ')} no entra entera en ninguna factura tildada de su letra: tildá una que deba al menos eso, o destildala.`, 'err');
+      return false;
+    }
     if (fleteExcedido) {
       toast('Los fletes tildados superan lo que se está pagando: destildá alguno o sumá otra factura.', 'err');
       return false;
@@ -320,14 +358,15 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
      * $20.000): no hay nada que transferir, pero la factura tiene que quedar
      * saldada igual. Va por su endpoint, que hace la misma transacción.
      */
-    if (elegidos.length && importe <= EPS && repartoFletes.lineas.length) {
+    if (soloDescuentos) {
       const res = await act(
         provApi.descontarFletes({
           proveedorId: proveedor.id,
           fletes: repartoFletes.lineas,
+          notas: lineasNotas,
           usuarioId: ctx.usuarioId ?? undefined,
         }),
-        `Se descontó el flete: ${money(sumaFletes)} aplicados. No hubo plata que transferir.`,
+        `Listo: ${textoDescuentos} aplicados. No hubo plata que transferir.`,
       );
       if (res) onChange?.();
       return;
@@ -357,6 +396,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
             : { comprobanteId: d.docId, importe: imp }))
         : undefined,
       fletes: repartoFletes.lineas.length ? repartoFletes.lineas : undefined,
+      notas: lineasNotas.length ? lineasNotas : undefined,
       /* Lo que transfiere Coffit: nace su pago «Lo pagó Coffit» en el mismo acto, desde su cuenta. */
       parteCoffit: pagaCoffit ? partesCoffit.map((x) => ({ comprobanteId: x.d.docId, importe: x.importe })) : undefined,
     };
@@ -391,15 +431,24 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
 
     if (desdeCentral) {
       /* Por el Cash Flow: el mismo pago y el egreso de la caja central, juntos. */
+      const pagoCentral = {
+        proveedorId: body.proveedorId, destino: body.destino, importe: body.importe, fecha: body.fecha,
+        medio: body.medio, cambioPor: body.cambioPor, referencia: body.referencia,
+        detalle: body.concepto.slice(0, 300),
+        imputaciones: body.imputaciones, fletes: body.fletes, notas: body.notas,
+        parteCoffit: body.parteCoffit, cuentaCoffitId: body.cuentaCoffitId, cuentaCoffitAMano: body.cuentaCoffitAMano,
+        controlarDuplicado: true, confirmarDuplicado: body.confirmarDuplicado, confirmado: true,
+      };
+      if (pideDeposito) {
+        const res = await act(
+          pedirDeposito(pagoCentral, deposito),
+          `Depósito de ${money(importe)} pedido: le aparece en Depósitos. Cuando suba la foto se registra el pago${elegidos.length ? ` aplicado a ${elegidos.length} documento(s)` : ''} y sale de la caja central.`,
+        );
+        if (res) onChange?.();
+        return;
+      }
       const res = await act(
-        provApi.crearPagoDesdeCajaCentral({
-          proveedorId: body.proveedorId, destino: body.destino, importe: body.importe, fecha: body.fecha,
-          medio: body.medio, cambioPor: body.cambioPor, referencia: body.referencia,
-          detalle: body.concepto.slice(0, 300),
-          imputaciones: body.imputaciones, fletes: body.fletes,
-          parteCoffit: body.parteCoffit, cuentaCoffitId: body.cuentaCoffitId, cuentaCoffitAMano: body.cuentaCoffitAMano,
-          controlarDuplicado: true, confirmarDuplicado: body.confirmarDuplicado, confirmado: true,
-        }),
+        provApi.crearPagoDesdeCajaCentral(pagoCentral),
         `${pagaCoffit ? `Listo: tu pago de ${money(importe)} y el de Coffit por ${money(sumaCoffit)}` : 'Pago registrado'}${elegidos.length ? `, aplicado a ${elegidos.length} documento(s)` : ' a cuenta'}. ${pagaCoffit ? 'Lo tuyo salió' : 'Salió'} de la caja central: ya figura como egreso en el Cash Flow.`,
         { alConflicto: conf.alConflicto },
       );
@@ -434,39 +483,41 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         conEcheq ? { texto: 'Hacer el echeq…', clase: 'btn-primary', onClick: hacerEcheq } : {
           texto: textoBoton(
             conf,
-            soloFletes ? `Descontar ${money(sumaFletes)} de flete…`
+            soloDescuentos ? `Descontar ${money(sumaDescuentos)}…`
               : todoCoffit ? (importe > 0 ? `Lo paga Coffit: ${money(importe)}…` : 'Lo paga Coffit…')
+              : pideDeposito ? `Pedir el depósito de ${money(importe)}…`
               : importe > 0 ? `Pagar ${money(importe)}…` : 'Pagar…',
-            soloFletes ? `Sí, descontar ${money(sumaFletes)}` : todoCoffit ? `Sí, lo pagó Coffit: ${money(importe)}` : `Sí, pagar ${money(importe)}`,
+            soloDescuentos ? `Sí, descontar ${money(sumaDescuentos)}` : todoCoffit ? `Sí, lo pagó Coffit: ${money(importe)}` : pideDeposito ? `Sí, pedirlo: ${money(importe)}` : `Sí, pagar ${money(importe)}`,
           ),
           clase: 'btn-primary',
           onClick: pagar,
-          disabled: mezcla || fleteExcedido,
+          disabled: mezcla || fleteExcedido || notasSinLugar.length > 0,
         },
       ]}
     >
       <AvisoSegundaConfirmacion confirmando={conf.confirmando} gemelo={conf.gemelo}>
-        {soloFletes
-          ? <>Se descuentan <strong>{money(sumaFletes)}</strong> de flete ya pagado: no sale plata nueva.</>
+        {soloDescuentos
+          ? <>Se descuentan <strong>{textoDescuentos}</strong>: lo tildado queda saldado y no sale plata nueva.</>
           : todoCoffit ? <>
             <strong>Coffit</strong> le paga <strong>{money(importe)}</strong> a <strong>{proveedor.nombre}</strong>
             {nombreCuentaCoffit ? <> desde <strong>{nombreCuentaCoffit}</strong></> : null} («Lo pagó Coffit»)
-            {elegidos.length ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</> : <>, a cuenta.</>}
+            {elegidos.length ? <>, aplicado a {elegidos.length} documento(s){sumaDescuentos > EPS ? <> y descontando {textoDescuentos}</> : null}.</> : <>, a cuenta.</>}
             {' '}No sale plata de Sabor y Aroma.
             {elegidos.length && deSya > EPS
               ? <> De eso, <strong>{money(deSya)} no eran de Coffit</strong>: en su cuenta corriente te quedan a su favor (se los debés).</>
               : !elegidos.length ? <> En su cuenta corriente entran {money(importe)} a su favor.</> : null}
           </>
           : <>
-            Sale un pago de <strong>{money(importe)}</strong> a <strong>{proveedor.nombre}</strong>
-            {esCambio ? <> por transferencia que hace <strong>{cambioPor.trim() || '—'}</strong> a cambio de tu efectivo</>
+            {pideDeposito ? 'Pedís un depósito de' : 'Sale un pago de'} <strong>{money(importe)}</strong> a <strong>{proveedor.nombre}</strong>
+            {pideDeposito ? null : esCambio ? <> por transferencia que hace <strong>{cambioPor.trim() || '—'}</strong> a cambio de tu efectivo</>
               : modo === 'simple' ? <> por {medio === 'pago_coffit' ? <strong>Coffit, con su plata</strong> : medio}{medio === 'transferencia' && nombreCuenta ? <> desde <strong>{nombreCuenta}</strong></> : null}</>
                 : <> en {formas.filter((x) => Number(x.importe) > 0).length} partes</>}
-            {desdeCentral ? <> (sale de la <strong>caja central</strong>: queda el egreso en el Cash Flow)</>
+            {pideDeposito ? <> (se lo pedís en <strong>Depósitos</strong>: el pago y el egreso de la caja central se registran cuando suba la foto)</>
+              : desdeCentral ? <> (sale de la <strong>caja central</strong>: queda el egreso en el Cash Flow)</>
               : usaEfectivo && hayTurno && delTurno ? <> (el efectivo <strong>sale del cajón</strong>, turno #{caja.id})</> : null}
             {pagaCoffit ? <>, y Coffit le paga <strong>{money(sumaCoffit)}</strong> desde {nombreCuentaCoffit ? <strong>{nombreCuentaCoffit}</strong> : 'su cuenta'} («Lo pagó Coffit»)</> : null}
             {elegidos.length
-              ? <>, aplicado a {elegidos.length} documento(s){sumaFletes > EPS ? <> y descontando {money(sumaFletes)} de flete</> : null}.</>
+              ? <>, aplicado a {elegidos.length} documento(s){sumaDescuentos > EPS ? <> y descontando {textoDescuentos}</> : null}.</>
               : <>, a cuenta.</>}
             {usaEfectivo && !desdeCentral && !(hayTurno && delTurno) ? <> <strong>Ojo: es efectivo pero NO sale de ningún turno de caja</strong>{preguntaCentral ? ' ni de la caja central' : ''}, así que no va a figurar en ningún arqueo.</> : null}
           </>}
@@ -525,6 +576,45 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         </div>
       )}
 
+      {/* ============ NOTAS DE CRÉDITO SIN FACTURA, a aplicar (16/12/2026) ==== */}
+      {notas.length > 0 && (
+        <>
+          <div className={s['section-title']}>Notas de crédito sin aplicar</div>
+          <div className={s.hint} style={{ marginTop: 0 }}>
+            Se cargaron sin decir qué factura ajustan. Tildalas para aplicarlas a lo que pagás:
+            cada una va <strong>entera</strong> a una factura tildada de su letra y se resta de lo que sale.
+          </div>
+          <div style={cajaTildes(150)}>
+            {notas.map((n) => {
+              const marcado = !!notasTildadas[n.id];
+              const va = notaDe.get(n.id);
+              return (
+                <FilaTilde
+                  key={n.id} marcado={marcado} disabled={!elegidos.length} valor={`− ${money(n.total)}`}
+                  onClick={() => setNotasTildadas((m) => ({ ...m, [n.id]: !m[n.id] }))}
+                >
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontWeight: marcado ? 600 : 400 }}>{n.etiqueta}</span>
+                    <span style={{ opacity: 0.65 }}>{' · '}{fmtFecha(n.fecha)}</span>
+                  </span>
+                  {marcado && va && <span className={s.hint} style={{ display: 'block', margin: 0 }}>Se aplica a {va.etiqueta}</span>}
+                </FilaTilde>
+              );
+            })}
+          </div>
+          {!elegidos.length && (
+            <div className={s.hint}>Primero tildá las facturas que pagás: la nota se aplica a una de ellas.</div>
+          )}
+          {notasSinLugar.length > 0 && (
+            <div className={cx(s.callout, s.warn)}>
+              <strong>{notasSinLugar.map((n) => `${n.etiqueta} (${money(n.total)})`).join(', ')}</strong>
+              {notasSinLugar.length === 1 ? ' no entra' : ' no entran'} entera{notasSinLugar.length === 1 ? '' : 's'} en ninguna
+              factura tildada de su letra. Tildá una factura que deba al menos eso, o destildala.
+            </div>
+          )}
+        </>
+      )}
+
       {/* ============ FLETES YA PAGADOS, a descontar de lo que se transfiere ==== */}
       {fletes.length > 0 && (
         <>
@@ -562,7 +652,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           {fleteExcedido && (
             <div className={cx(s.callout, s.warn)}>
               Los fletes tildados suman <strong>{money(sumaFletes)}</strong> y lo que se está
-              pagando es <strong>{money(sumaElegidos)}</strong>. Destildá alguno, o sumá otra
+              pagando es <strong>{money(r2(sumaElegidos - sumaNotas))}</strong>. Destildá alguno, o sumá otra
               factura para descontarlo entero.
             </div>
           )}
@@ -639,16 +729,18 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
 
       <div className={s['form-grid']}>
         <div className={s.field}>
-          <label>{pagaCoffit ? 'Lo que transferís vos' : todoCoffit ? 'Lo que transfiere Coffit' : sumaFletes > EPS ? 'A transferir (ya con el flete descontado)' : 'Importe'}</label>
+          <label>{pagaCoffit ? 'Lo que transferís vos' : todoCoffit ? 'Lo que transfiere Coffit' : sumaDescuentos > EPS ? `A transferir (ya con ${sumaNotas > EPS ? 'las notas descontadas' : 'el flete descontado'})` : 'Importe'}</label>
           {elegidos.length ? (
             <>
               <input value={money(importe)} disabled />
               <div className={s.hint} style={{ margin: '6px 0 0' }}>
                 {botonCopiar && <div style={{ marginBottom: 6 }}>{botonCopiar}</div>}
                 {pagaCoffit && <>{money(aCubrir)} − {money(sumaCoffit)} que paga Coffit. </>}
-                {sumaFletes > EPS ? (
+                {sumaDescuentos > EPS ? (
                   <>
-                    {money(sumaElegidos)} de documentos − {money(sumaFletes)} de flete ya pagado.
+                    {money(sumaElegidos)} de documentos
+                    {sumaNotas > EPS ? <> − {money(sumaNotas)} de notas de crédito</> : null}
+                    {sumaFletes > EPS ? <> − {money(sumaFletes)} de flete ya pagado</> : null}.
                     Los documentos quedan saldados igual.
                   </>
                 ) : pagaCoffit || quien === 'todo' ? null : (
@@ -793,6 +885,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           </div>
         </div>
       )}
+      {desdeCentral && medio === 'deposito' && <QueLoDeposite proveedorId={proveedor.id} valor={deposito} onChange={setDeposito} />}
 
       {usaEfectivo && !desdeCentral && (
         <div className={s.field}>

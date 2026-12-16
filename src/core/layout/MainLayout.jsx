@@ -16,6 +16,7 @@ import { FacturasSinCargarBanner } from './components/FacturasSinCargarBanner.js
 import { CuentasCompletasBanner } from './components/CuentasCompletasBanner.jsx';
 import { SinCuentasDisponiblesBanner } from './components/SinCuentasDisponiblesBanner.jsx';
 import { DireccionViejaBanner } from './components/DireccionViejaBanner.jsx';
+import { DepositosBanner } from './components/DepositosBanner.jsx';
 import { AvisosArriba } from './components/AvisosArriba.jsx';
 import { BarraInferior } from './components/BarraInferior/BarraInferior.jsx';
 import { ConsultasRapidas } from '@modules/consultas/ConsultasRapidas.jsx';
@@ -71,6 +72,8 @@ export function MainLayout() {
         <AvisosArriba>
           {/* Los recordatorios de una anotación que le avisaron a ESTE usuario (0219): cualquiera. */}
           <RecordatoriosBanner />
+          {/* Depósitos a proveedores (0262): al colaborador, los que tiene que hacer; al dueño, los que tiene que controlar. */}
+          <DepositosBanner />
           {/* Persistente (no se va solo): una caja de un local olvidada abierta. Solo el superadmin lo ve. */}
           <DireccionViejaBanner />
           <CajasAbiertasBanner />

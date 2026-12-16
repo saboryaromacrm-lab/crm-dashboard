@@ -40,6 +40,7 @@ import { EmpleadoAdelanto, MesSueldo } from '@shared/components/EmpleadoAdelanto
 import { useTildeControlar, useUmbralControlar } from './tildeControlar.js';
 import { ANULABLES, DENOMINACIONES, DENOMINACIONES_A_CONTAR, FILTROS_REPORTE_VACIOS, conSigno, aplicableAProveedor, DONDE, DONDE_A_CAMPOS, donde, esConceptoCambio, esDeposito, medioAlProveedor, MEDIO, NOTA_ESTA_TODO, ORIGENES_REPORTE, hayFiltrosReporte, qsFiltrosReporte, textoFiltrosReporte, ORIGEN, diasDesde, etiquetaPeriodo, fechaCorta, fechaHora, fechaHoraSinDia, fechaIso, hoy, primerDiaMes, queEs, textoAnular, tituloPeriodo } from './formato.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
+import { DEPOSITO_SIN_PEDIR, QueLoDeposite, faltaParaPedir, pedirDeposito } from '@modules/depositos/components/QueLoDeposite.jsx';
 
 export { Diferencia } from './Diferencia.jsx';
 const Campo = ({ label, hint, children }) => (
@@ -936,6 +937,9 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
   const [aCuenta, setACuenta] = useState('');
   const [tildes, setTildes] = useState({}); // docId -> importe (string)
   const [error, setError] = useState('');
+  /* «Que lo deposite» el colaborador (0262): se pide en vez de registrarlo ya. */
+  const [deposito, setDeposito] = useState(DEPOSITO_SIN_PEDIR);
+  const pideDeposito = !fijo && medio === 'deposito' && deposito.activo;
   const { data: docs, loading } = useResource(`cashflow:pend:${proveedorId}:${destino}`, () => httpClient.get(`/cashflow/proveedores/${proveedorId}/pendientes?destino=${destino}`), { enabled: !!proveedorId });
   const prov = (provs ?? []).find((p) => p.id === Number(proveedorId));
   const aplicado = Math.round(Object.values(tildes).reduce((a, v) => a + (Number(v) || 0), 0) * 100) / 100;
@@ -948,7 +952,7 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
     else delete n[d.docId];
     return n;
   });
-  const sc = useSegundaConfirmacion(`${proveedorId}|${destino}|${medio}|${cambioPor}|${referencia}|${fecha}|${detalle}|${aCuenta}|${JSON.stringify(tildes)}`);
+  const sc = useSegundaConfirmacion(`${proveedorId}|${destino}|${medio}|${cambioPor}|${referencia}|${fecha}|${detalle}|${aCuenta}|${JSON.stringify(tildes)}|${JSON.stringify(deposito)}`);
   const yaSalio = !!egreso?.movimientoId;
   const confirmar = () => sc.clic(
     () => {
@@ -961,7 +965,8 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
       }
       if (extra < -0.009) { setError(`Lo tildado (${money(aplicado)}) supera ${egreso ? (esDep ? 'el depósito' : 'el egreso') : 'lo que transfirió'} (${money(total)}).`); return false; }
       if (medio === 'cambio' && !cambioPor.trim()) { setError('Escribí quién hizo la transferencia (a quién le diste el efectivo).'); return false; }
-      if (medio === 'deposito' && !referencia.trim()) { setError('Para un depósito escribí la referencia (número de depósito o comprobante del banco).'); return false; }
+      if (medio === 'deposito' && !pideDeposito && !referencia.trim()) { setError('Para un depósito escribí la referencia (número de depósito o comprobante del banco).'); return false; }
+      if (pideDeposito && faltaParaPedir(deposito)) { setError(faltaParaPedir(deposito)); return false; }
       if (!yaSalio && fecha === hoy() && total > saldo + 0.009) { setError(`No alcanza: tenés ${money(saldo)} en mano.`); return false; }
       return true;
     },
@@ -969,6 +974,12 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
       try {
         const imputaciones = (docs ?? []).filter((d) => tildes[d.docId] != null).map((d) => ({ [d.tipo === 'gasto' ? 'gastoId' : 'comprobanteId']: d.docId, importe: Number(tildes[d.docId]) }));
         const base = { proveedorId: prov.id, destino, imputaciones, referencia: referencia.trim(), detalle: detalle.trim(), confirmado: true };
+        if (pideDeposito) {
+          await pedirDeposito({ ...base, importe: total }, deposito);
+          avisar('ok', `Depósito de ${money(total)} a ${prov.nombre} pedido: le aparece en Depósitos. Sale de tu caja cuando suba la foto.`);
+          onHecho();
+          return;
+        }
         const r = yaSalio
           ? await httpClient.post(`/cashflow/movimientos/${egreso.movimientoId}/aplicar-proveedor`, base)
           : await httpClient.post('/cashflow/pagos', {
@@ -993,7 +1004,7 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
           : 'Queda en la cuenta del proveedor, aplicado a lo que tildes.'}
       wide onClose={onCerrar} footer={[
         onVolver ? { texto: 'Volver', onClick: onVolver } : { texto: 'Cancelar', onClick: onCerrar },
-        { texto: textoBoton(sc, egreso ? `Aplicar ${money(total)}` : `Pagar ${money(total)}`, 'Sí, confirmar'), clase: 'btn-primary', onClick: confirmar, disabled: !prov },
+        { texto: textoBoton(sc, egreso ? `Aplicar ${money(total)}` : pideDeposito ? `Pedir el depósito de ${money(total)}` : `Pagar ${money(total)}`, 'Sí, confirmar'), clase: 'btn-primary', onClick: confirmar, disabled: !prov },
       ]}
     >
       <div className={s['form-grid']}>
@@ -1022,14 +1033,17 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
             <input maxLength={80} value={cambioPor} onChange={(e) => setCambioPor(e.target.value)} placeholder="A quién le diste el efectivo" />
           </Campo>
         )}
-        <Campo label={medio === 'deposito' ? 'Referencia del depósito *' : 'Referencia'}>
-          <input maxLength={200} value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder={medio === 'deposito' ? 'Nº de depósito / comprobante' : 'Opcional'} />
-        </Campo>
+        {!pideDeposito && (
+          <Campo label={medio === 'deposito' ? 'Referencia del depósito *' : 'Referencia'}>
+            <input maxLength={200} value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder={medio === 'deposito' ? 'Nº de depósito / comprobante' : 'Opcional'} />
+          </Campo>
+        )}
         {fijo && <Campo label="Detalle"><input maxLength={300} value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder="Opcional" /></Campo>}
       </div>
+      {!fijo && medio === 'deposito' && prov && <QueLoDeposite proveedorId={prov.id} valor={deposito} onChange={setDeposito} />}
       {!fijo && (
         <div className={s['form-grid']}>
-          <Campo label="Fecha"><input type="date" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} /></Campo>
+          {!pideDeposito && <Campo label="Fecha"><input type="date" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} /></Campo>}
           <Campo label="Detalle"><input maxLength={300} value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder="Opcional" /></Campo>
         </div>
       )}
@@ -1103,7 +1117,9 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
         ? <Aviso tono="info">Esta plata ya salió de tu caja cuando cargaste el depósito: el efectivo en mano no cambia.</Aviso>
         : <Disponible saldo={saldo} importe={total} fecha={fecha} />}
       <AvisoSegundaConfirmacion {...sc}>
+        {pideDeposito ? <>Pedís el depósito de <strong>{money(total)}</strong> a <strong>{prov?.nombre ?? '—'}</strong>, aplicado a {Object.keys(tildes).length} documento{Object.keys(tildes).length === 1 ? '' : 's'}{extra > 0.009 ? ` y ${money(extra)} a cuenta` : ''}. Sale de tu caja cuando suba la foto.</> : <>
         {yaSalio ? 'El depósito de ' : 'Sale '}<strong>{money(total)}</strong> {yaSalio ? 'pasa a la cuenta de' : 'de tu caja para'} <strong>{prov?.nombre ?? '—'}</strong> ({MEDIO[medio]}{medio === 'cambio' && cambioPor.trim() ? `: le transfiere ${cambioPor.trim()}` : ''}), aplicado a {Object.keys(tildes).length} documento{Object.keys(tildes).length === 1 ? '' : 's'}{extra > 0.009 ? ` y ${money(extra)} a cuenta` : ''}.
+        </>}
       </AvisoSegundaConfirmacion>
       <ErrorALaVista error={error} />
     </ModalShell>

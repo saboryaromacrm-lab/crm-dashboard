@@ -142,8 +142,10 @@ export const provApi = {
   fletesPendientes: (proveedorId) => httpClient.get(
     `/pagos-proveedor?proveedorId=${proveedorId}&destino=mercaderia&sinAplicar=true&esFlete=true`,
   ),
-  /** Descontar fletes SIN pago nuevo: lo adelantado cubre todo lo que se paga. */
+  /** Descontar fletes y notas de crédito SIN pago nuevo: lo descontado cubre todo lo que se paga. */
   descontarFletes: (data) => httpClient.post('/pagos-proveedor/descontar-fletes', data),
+  /** Las notas de crédito que no ajustan ninguna factura: se aplican al pagarle (16/12/2026). */
+  notasSueltas: (proveedorId) => httpClient.get(`/pagos-proveedor/notas-sueltas/${proveedorId}`),
 
   /*
    * CUENTAS DISPONIBLES (0095): la transferencia tercerizada. Las cuentas se

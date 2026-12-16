@@ -21,6 +21,7 @@ import { almacenModule } from './almacen';
 import { webModule } from './web';
 import { gastosModule } from './gastos';
 import { proveedoresModule } from './proveedores';
+import { depositosModule } from './depositos';
 import { gerenciaModule } from './gerencia';
 import { sueldosModule } from './sueldos';
 import { sistemaModule } from './sistema';
@@ -31,6 +32,7 @@ export const appModules = [
   dashboardModule,
   comprasModule,
   proveedoresModule,
+  depositosModule,
   ventasModule,
   almacenModule,
   webModule,

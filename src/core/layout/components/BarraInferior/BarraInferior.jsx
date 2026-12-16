@@ -20,7 +20,8 @@ import styles from './BarraInferior.module.css';
  * Sale de la misma navegación que el menú (registro + permisos): un módulo que
  * el rol no ve tampoco aparece acá.
  */
-const PREFERIDOS = ['gerencia', 'proveedores', 'almacen', 'ventas', 'compras', 'gastos', 'web', 'sistema'];
+/* `depositos` al final: al dueño no le cambia la barra, y al que hace los depósitos (0262) le queda a un toque. */
+const PREFERIDOS = ['gerencia', 'proveedores', 'almacen', 'ventas', 'compras', 'gastos', 'web', 'sistema', 'depositos'];
 const INICIO = 'dashboard';
 
 export function BarraInferior() {
