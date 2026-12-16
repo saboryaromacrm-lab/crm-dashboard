@@ -18,6 +18,7 @@ import { httpClient } from '@core/services/httpClient.js';
 import { useProductos } from '../context/ProductosContext.jsx';
 import { useResource } from '@modules/gastos/hooks/useResource.js';
 import { money, fmtFecha } from '../domain/format.js';
+import { kgPorUnidadDe } from '../domain/alPeso.js';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
 import { Table, Btn, s } from '../components/ui.jsx';
 import { horaAr } from '@shared/utils/hora.js';
@@ -151,13 +152,33 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
          * de N y acá se pone «N unidades», se dividiría dos veces. */
         const yaPorUnidad = !granel && contUnidad === 'u' && Number(inicial.ultimoPorBulto) > 1
           && Number(inicial.ultimoPorBulto) === Number(contenido);
+        /* EL LOMO DE PALADINI (16/12/2026): 3 piezas por 3,7 kg y el envase en 3.700 g → el
+         * precio de UNA pieza dividido por el peso de las TRES. Con los kilos del papel se usa
+         * el peso real; sin ellos, el envase tiene que ser lo que pesa UNA. */
+        const alPesoDeLaCompra = !granel && ['g', 'kg', '100g'].includes(unidadValida);
+        const pesoFactura = alPesoDeLaCompra && Number(inicial.kgPorUnidad) > 0 ? Number(inicial.kgPorUnidad) : 0;
+        /* Solo piezas de 1 kg o más cuyo nombre no dice el peso: la manteca de 200 g o la
+         * «Harina x 25 kg» no avisan aunque se compren de a muchas. */
+        const gramosEnvase = (Number(contenido) || 0) * (contUnidad === 'kg' ? 1000 : contUnidad === 'g' ? 1 : 0);
+        const variasSinKilos = alPesoDeLaCompra && !pesoFactura && gramosEnvase >= 1000
+          && kgPorUnidadDe(prod.nombre) == null && Number(inicial.ultimaCantidad) > 1;
         return (
           <>
             <div className={cx(s.callout)} style={{ margin: 0 }}>
               Última compra: <strong>{money(inicial.costoBase)}</strong> {granel ? 'por kg' : 'por unidad del producto'}
               {inicial.ultimaCantidad ? <> ({Number(inicial.ultimaCantidad).toLocaleString('es-AR')} u{inicial.ultimoPorBulto ? `, en bultos de ${inicial.ultimoPorBulto}` : ''})</> : null}.
               {' '}A CoffitCost va: <strong>{va != null ? `${money(va)} por ${ETIQUETA_COSTO[unidadValida] ?? unidadValida}` : '— (falta lo que trae el envase)'}</strong>.
+              {pesoFactura > 0 && (
+                <> Cada unidad pesó <strong>{pesoFactura.toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg</strong> según los kilos de la factura: se usa ese peso, no el del envase.</>
+              )}
             </div>
+            {variasSinKilos && (
+              <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
+                Ojo: la última factura trajo <strong>{Number(inicial.ultimaCantidad).toLocaleString('es-AR')} unidades</strong> y no tiene los kilos.
+                {' '}«Qué trae el envase» tiene que ser lo que pesa <strong>UNA</strong>, no todo el renglón.
+                {' '}Si pesan distinto cada vez (fiambres, hormas), cargá los <strong>kilos del papel</strong> en el renglón de la factura y se usa el peso real.
+              </div>
+            )}
             {yaPorUnidad && (
               <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
                 Ojo: este producto ya se compra <strong>por unidad suelta</strong> ({Number(inicial.ultimaCantidad).toLocaleString('es-AR')} u en bultos de {inicial.ultimoPorBulto}):

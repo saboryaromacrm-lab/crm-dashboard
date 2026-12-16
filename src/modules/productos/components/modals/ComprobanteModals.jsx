@@ -1062,6 +1062,8 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
       codigoProveedor: x.codigoProveedor || '',
       descripcionPapel: x.descripcion || '',
       renglonIa: x.i,
+      /* Los kilos del papel (16/12/2026, Paladini «Uni 3 | Kgs 3,700»): el kilo de Coffit sale del peso real. */
+      kgPapel: Number(x.kgPapel) > 0 ? String(x.kgPapel) : '',
       guardarCodigo: !!codigo && codigoDeFormato(prod, parseInt(provId, 10)) !== codigo
         && !dudasDelProducto(x.descripcion, prod.nombre, [provElegido?.nombre, prod.marca]).length,
     };
@@ -1800,7 +1802,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
           porBulto: (it.modo || 'bulto') === 'bulto' ? Number(it.porBulto) || undefined : undefined,
           porDisplay: it.modo === 'display' ? Number(it.porDisplay) || undefined : undefined,
           // Al peso (0250): los kg del papel, para que el kilo de Coffit salga del peso real.
-          kgPapel: it.modo === 'peso' ? Number(it.bultos) || undefined : undefined,
+          kgPapel: it.modo === 'peso' ? Number(it.bultos) || undefined : Number(it.kgPapel) > 0 ? Number(it.kgPapel) : undefined,
           paraCafeteria: deCoffit(it) || undefined,
         };
       });
@@ -2097,6 +2099,36 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
     );
   };
 
+  /**
+   * LOS KILOS DEL PAPEL (16/12/2026, caso Paladini: «3 lomos L'Abratto, 3,700 kg»). Una pieza
+   * que pesa distinto cada vez (fiambre, horma) se compra por unidad pero se cobra por kilo:
+   * sin los kilos, Coffit dividía el precio de UNA pieza por el peso de las TRES y el kilo
+   * daba $5.409 en vez de $16.228. Se ofrece en los renglones de Coffit o si la IA los leyó.
+   */
+  const campoKgPapel = (it, i, prod) => {
+    if (!prod || prod.tipo === 'granel' || it.modo === 'peso') return null;
+    if (!deCoffit(it) && !(Number(it.kgPapel) > 0)) return null;
+    const kg = Number(it.kgPapel) || 0;
+    const r = calcRow(it);
+    const porPieza = kg > 0 && r.cantidadTotal > 0 ? kg / r.cantidadTotal : 0;
+    return (
+      <label className={s.iaCampo} title="Si el papel trae una columna de kilos (fiambres, hormas): con ella Coffit saca el costo del kilo real">
+        <span>Kilos del papel</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <input
+            type="number" min="0" step="any" value={it.kgPapel ?? ''} placeholder="si los dice" aria-label="Kilos del papel"
+            style={{ width: 90 }} onChange={(e) => setItem(i, { kgPapel: e.target.value })}
+          />
+          {porPieza > 0 && (
+            <span className={s.muted}>
+              {num(porPieza, 3)} kg c/u · {money((r.costoUnitario * (1 - (Number(it.descuento) || 0) / 100)) / porPieza)}/kg sin IVA
+            </span>
+          )}
+        </span>
+      </label>
+    );
+  };
+
   /** Cantidad y costo en la tabla de la lectura de la IA, con la cuenta hecha debajo (lo que entra al stock y el $/u). */
   const camposDeLectura = (it) => {
     const i = items.indexOf(it);
@@ -2215,6 +2247,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
         <label className={s.iaCampo}><span>Descuento %</span>{inputDescuento(it, i)}</label>
         <label className={s.iaCampo}><span>IVA</span>{campoIva(it, i)}</label>
         {marcaCoffit(it, i, prod)}
+        {campoKgPapel(it, i, prod)}
       </>
     );
   };
@@ -2256,6 +2289,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
               </div>
             )}
             {marcaCoffit(it, i, prod)}
+            {campoKgPapel(it, i, prod)}
           </div>
         ) : (
           <BuscadorProducto
