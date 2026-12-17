@@ -38,7 +38,7 @@ export function QueLoDeposite({ proveedorId, valor, onChange }) {
 
   const nombres = (colaboradores ?? []).map((u) => u.nombre).join(' o ');
   if (colaboradores && !colaboradores.length) {
-    return <div className={s.hint} style={{ margin: '0 0 12px' }}>Para pedirle el depósito a tu colaborador, dale a su rol el permiso «Depósitos» (Sistema › Usuarios y roles).</div>;
+    return <div className={s.hint} style={{ margin: '0 0 12px' }}>Para pedirle el depósito a tu colaborador, en Sistema › Usuarios y roles editá su usuario y tildá «Hace los depósitos a proveedores».</div>;
   }
   return (
     <div className={s.field}>

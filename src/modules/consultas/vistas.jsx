@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { httpClient } from '@core/services/httpClient.js';
 import { cx } from '@shared/utils/classNames.js';
 import { codigoContiene } from '@shared/utils/codigos.js';
+import { diasDesde } from '@shared/utils/hora.js';
 import { money, num, fmtFechaHora } from '@modules/productos/domain/format.js';
 import { labelTipoMov } from '@modules/productos/domain/constants.js';
 import { usePaginado, Paginador } from '@modules/productos/components/ui.jsx';
@@ -297,10 +298,6 @@ const stockDeColumna = (item, col) => (col === 'total' ? totalDe(item) : stockEn
  */
 const claveSin = (productoId, presentacionId, sucursalId) => `${productoId}|${presentacionId ?? 0}|${sucursalId}`;
 /** Días de calendario desde una fecha hasta hoy. */
-function diasDesde(iso) {
-  const d = new Date(iso), h = new Date();
-  return Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-}
 const haceTexto = (n) => (n <= 0 ? 'hoy' : n === 1 ? 'ayer' : `hace ${n} d`);
 const ddmm = (iso) => new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
 const ESTADO_PEDIDO = { borrador: 'sin enviar', pendiente: 'sin preparar', preparada: 'en preparación', transito: 'en camino', recibida: 'recibido' };

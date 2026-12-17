@@ -12,8 +12,27 @@ import { norm } from '../CatalogoPicker.jsx';
 import { ModalShell } from '../Modal.jsx';
 import { sucursalOptions } from '../selectOptions.jsx';
 import { Btn, s } from '../ui.jsx';
-import { fechaHoraAr } from '@shared/utils/hora.js';
+import { diasDesde, fechaHoraAr } from '@shared/utils/hora.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
+
+/** «Sin stock hace 10 días · desde el 07/12», debajo de un producto en 0 (ver `sinStock`). */
+function SinStockDesde({ info }) {
+  if (!info) return null;
+  const n = diasDesde(info.desde);
+  const cuando = n <= 0 ? 'desde hoy' : n === 1 ? 'desde ayer' : `hace ${n} días`;
+  const fecha = new Date(info.desde).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
+  return (
+    <div
+      className={s.hint}
+      style={{ margin: '4px 0 0', color: 'var(--crm-color-danger)' }}
+      title={info.contar
+        ? 'Se vendió estando en 0 en el sistema: el número no es confiable, conviene contarlo.'
+        : `Sin stock desde el ${fechaHoraAr(info.desde, { dateStyle: 'short', timeStyle: 'short' })}.`}
+    >
+      Sin stock <strong>{cuando}</strong>{n > 1 ? ` · desde el ${fecha}` : ''}{info.contar ? ' · contarlo' : ''}
+    </div>
+  );
+}
 
 /**
  * ORDEN DE PEDIDO A UN PROVEEDOR (12/10/2026, pedido del dueño)
@@ -222,6 +241,30 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
     return () => { vivo = false; };
   }, [provId, store]);
   const llegadoDe = (id) => (llegado?.provId === provId ? llegado.porProducto.get(id) : null);
+  /*
+   * HACE CUÁNTO SE QUEDÓ SIN STOCK (17/12/2026, pedido del dueño: «para tener
+   * idea de hace cuánto quedó sin stock»). El mismo cálculo que Consultas ›
+   * Existencias (Alt+F3), pedido una vez al abrir: `productoId:sucursalId` →
+   * { desde, contar }. En el granel cuenta también lo fraccionado (como la
+   * columna Stock): vale el último pedazo que se vació. Si no llega, no se ve.
+   */
+  const [sinStock, setSinStock] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    store.sinStockDesde().then((r) => {
+      if (!vivo || !r.ok) return;
+      const m = new Map();
+      for (const x of r.data?.items ?? []) {
+        if (!x.desde) continue;
+        const k = `${x.productoId}:${x.sucursalId}`;
+        const ya = m.get(k);
+        if (!ya || x.desde > ya.desde) m.set(k, { desde: x.desde, contar: x.contar || !!ya?.contar });
+        else if (x.contar) ya.contar = true;
+      }
+      setSinStock(m);
+    });
+    return () => { vivo = false; };
+  }, [store]);
   /*
    * EL PEDIDO ANTERIOR, PRODUCTO POR PRODUCTO (20/11/2026, pedido del dueño:
    * debajo de cada cantidad, no en un recuadro aparte). Sale de los renglones
@@ -569,6 +612,7 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
                               Último ingreso: <strong>{llego.map((r) => `${cuantoEntro(r)}${r.tamKg ? ` de ${fmtN(r.tamKg)} kg` : ''}`).join(' + ')}</strong> · {fmtFechaVenc(llego[0].fecha)}
                             </div>
                           )}
+                          {x.stock <= 0 && <SinStockDesde info={sinStock?.get(`${x.id}:${sucId}`)} />}
                         </td>
                         <td className={cx(s.num, s.mono)} style={{ color: x.stock <= 0 ? 'var(--crm-color-danger)' : undefined }}>
                           {fmtN(x.stock)} {x.p.tipo === 'granel' ? 'kg' : 'u.'}

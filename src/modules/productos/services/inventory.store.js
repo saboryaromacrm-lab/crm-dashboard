@@ -1134,6 +1134,8 @@ const anotarPedidoProveedor = async (proveedorId, notas, renglones) => {
 const ultimoPedido = (proveedorId) => _directo(() => httpClient.get(`/orden-pedido/ultimo/${proveedorId}`));
 /** Lo que entró la última vez de cada producto de este proveedor (9/12/2026): `{ productos: [{ productoId, fecha, cantidad, … }] }`. */
 const ultimoIngresoPorProducto = (proveedorId) => _directo(() => httpClient.get(`/orden-pedido/ultimo-ingreso/${proveedorId}`));
+/** Desde cuándo está en 0 cada artículo en cada sucursal (el mismo cálculo de Alt+F3): `{ items: [{ productoId, presentacionId, sucursalId, desde, contar }] }`. */
+const sinStockDesde = () => _directo(() => httpClient.get('/movimientos/sin-stock-desde'));
 const guardarUltimoPedido = (proveedorId, texto) => _directo(() => httpClient.put(`/orden-pedido/ultimo/${proveedorId}`, { texto }));
 /** Los recordatorios del proveedor (0181); vacío la borra. Devuelve `{ nota }`. */
 const guardarNotaPedido = (proveedorId, texto) => _directo(() => httpClient.put(`/orden-pedido/nota/${proveedorId}`, { texto }));
@@ -1705,7 +1707,7 @@ export const inventoryStore = {
   historialFraccionamientos, exportarFraccionamientos, cuadreFraccionado,
   operadoresFraccion, crearOperadorFraccion, editarOperadorFraccion,
   pedidosFraccion, guardarPedidoFraccion, descartarPedidoFraccion,
-  crearIncidencia, avanzarIncidencia, resolverIncidencia, cerrarIncidenciasAnteriores, anotarPedidoProveedor, ultimoPedido, ultimoIngresoPorProducto, guardarUltimoPedido, guardarNotaPedido,
+  crearIncidencia, avanzarIncidencia, resolverIncidencia, cerrarIncidenciasAnteriores, anotarPedidoProveedor, ultimoPedido, ultimoIngresoPorProducto, sinStockDesde, guardarUltimoPedido, guardarNotaPedido,
   guardarTiendaProducto, subirFotoProducto, quitarFotoProducto, vistaTienda,
   datosBajos, refrescarBajos, refrescarBajosCoffit, analisisBajos, bajosRojos, guardarStockMinimo,
   crearProducto, editarProducto, eliminarProducto, cambiarEstadoProducto, cambiarControlStock,

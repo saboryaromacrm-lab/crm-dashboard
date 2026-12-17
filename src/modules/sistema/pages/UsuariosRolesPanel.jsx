@@ -46,6 +46,10 @@ function UsuarioModal({ usuario, roles, sucursales = [], onGuardar, onCerrar }) 
   const [relevoCaja, setRelevoCaja] = useState(usuario?.relevoCaja ?? false);
   /* Es empleado (0221): aparece para elegir en los adelantos de sueldo. */
   const [esEmpleado, setEsEmpleado] = useState(usuario?.esEmpleado ?? false);
+  /* HACE LOS DEPÓSITOS (0263): de la persona, no del rol —por rol entraban todos los de
+   * ese puesto—. Lo marca quien maneja el Cash Flow: lo que deposita sale de la caja central. */
+  const puedeDarDepositos = can('gerencia.cashflow');
+  const [haceDepositos, setHaceDepositos] = useState(usuario?.haceDepositos ?? false);
   const [pin, setPin] = useState('');
   /* EN QUÉ SUCURSALES ENTRA (0105). Ninguna tildada = todas, lo de siempre. */
   const [sucs, setSucs] = useState(() => new Set(usuario?.sucursales ?? []));
@@ -66,6 +70,7 @@ function UsuarioModal({ usuario, roles, sucursales = [], onGuardar, onCerrar }) 
       nombre, rolId: Number(rolId), activo,
       relevoCaja, esEmpleado,
       ...(puedeFijarDescuento ? { descuentoManualMax: tope } : {}),
+      ...(puedeDarDepositos ? { haceDepositos } : {}),
       sucursales: [...sucs],
       ...(password ? { password } : {}),
       ...(pin ? { pin } : {}),
@@ -148,6 +153,18 @@ function UsuarioModal({ usuario, roles, sucursales = [], onGuardar, onCerrar }) 
         </label>
         <div className={s.hint} style={{ margin: '4px 0 0' }}>
           Aparece para elegir al sacar un adelanto de sueldo. Los empleados que no usan el sistema se cargan en la pestaña «Empleados».
+        </div>
+      </div>
+
+      <div className={s.field} style={{ marginTop: 12 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: puedeDarDepositos ? 'pointer' : 'default' }}>
+          <input type="checkbox" checked={haceDepositos} disabled={!puedeDarDepositos} onChange={(e) => setHaceDepositos(e.target.checked)} />
+          Hace los depósitos a proveedores
+        </label>
+        <div className={s.hint} style={{ margin: '4px 0 0' }}>
+          Ve la sección Depósitos: los que le pedís desde la caja central, con la cuenta del proveedor para
+          copiar, y sube la foto. Es solo de esta persona: no lo reciben los demás de su rol.
+          {!puedeDarDepositos && ' Lo marca quien maneja el Cash Flow.'}
         </div>
       </div>
 
@@ -468,6 +485,7 @@ export function UsuariosRolesPanel({ onAviso }) {
                 <td>
                   <strong>{u.nombre}</strong>
                   {esSuper && <span className={cx(s.pill, s['st-disponible'])} style={{ marginLeft: 6 }}>Superadmin</span>}
+                  {u.haceDepositos && <span className={s.pill} style={{ marginLeft: 6 }} title="Hace los depósitos a proveedores">Depósitos</span>}
                 </td>
                 <td>{nombreRol.get(u.rolId) ?? u.rolNombre}</td>
                 <td>
