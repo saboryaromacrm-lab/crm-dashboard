@@ -9,6 +9,7 @@ import { httpClient } from '@core/services/httpClient.js';
 import { depositos } from '@core/services/depositos.js';
 import { useResource } from '@modules/ventas/hooks/useResource.js';
 import { s } from '@modules/productos/components/ui.jsx';
+import { CuentaBancariaRapida } from '@modules/proveedores/components/CuentaBancariaRapida.jsx';
 
 export const DEPOSITO_SIN_PEDIR = { activo: false, cuentaId: '', paraCuando: '', nota: '' };
 
@@ -27,7 +28,7 @@ export async function pedirDeposito(pago, op) {
 
 export function QueLoDeposite({ proveedorId, valor, onChange }) {
   const { data: colaboradores } = useResource('depositos:colaboradores', () => httpClient.get('/depositos/colaboradores'));
-  const { data: cuentas } = useResource(`dep-cuentas:${proveedorId}`, () => httpClient.get(`/proveedores/${proveedorId}/cuentas`), { enabled: valor.activo && !!proveedorId });
+  const { data: cuentas, reload: recargarCuentas } = useResource(`dep-cuentas:${proveedorId}`, () => httpClient.get(`/proveedores/${proveedorId}/cuentas`), { enabled: valor.activo && !!proveedorId });
   const poner = (campo) => (e) => onChange({ ...valor, [campo]: e.target.value });
   /* Con una sola cuenta en la ficha, esa; al cambiar de proveedor, la elegida ya no vale. */
   useEffect(() => {
@@ -52,7 +53,7 @@ export function QueLoDeposite({ proveedorId, valor, onChange }) {
             No se registra todavía: le aparece en Depósitos con la cuenta para copiar. Cuando sube la foto, se registra el pago con lo que tildaste y sale de la caja central.
           </div>
           {cuentas?.length === 0 ? (
-            <div className={s.hint} style={{ margin: '0 0 10px', color: 'var(--crm-color-danger)' }}>No tiene CBU ni alias en su ficha: cargalo en Proveedores › Padrón.</div>
+            <CuentaBancariaRapida proveedorId={proveedorId} onCargada={recargarCuentas} rojo />
           ) : (
             <div className={s.field}>
               <label htmlFor="qld-cuenta">A qué cuenta <span className={s.req}>*</span></label>

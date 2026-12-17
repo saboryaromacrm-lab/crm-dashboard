@@ -15,6 +15,7 @@ import { cubiertoALaCuenta, repartirPago } from '../../domain/pagosSinAplicar.js
 import { repartirNotas } from '../../domain/notasSueltas.js';
 import { PARTE_VACIA } from '../../domain/partesPago.js';
 import { PartesPago } from '../PartesPago.jsx';
+import { CuentaBancariaRapida } from '../CuentaBancariaRapida.jsx';
 import { CAMBIO as EDIT_CAMBIO, cuerpoEdicion, formDesdePago, huboCambios } from '../../domain/editarPago.js';
 
 const hoyISO = () => {
@@ -244,7 +245,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   /* Si la plata sale por banco, a mano el CBU/alias del proveedor para copiarlo (10/10/2026). */
   const porBanco = (m) => m === 'transferencia' || m === 'deposito' || m === CAMBIO;
   const usaBanco = !conEcheq && (todoCoffit || (modo === 'simple' ? porBanco(medio) : formas.some((x) => porBanco(x.medio))));
-  const { data: cuentasBanco, error: errorCuentas } = useResource(`cuentas-banco:${proveedor.id}`, () => provApi.cuentas(proveedor.id), { enabled: usaBanco || pagaCoffit });
+  const { data: cuentasBanco, error: errorCuentas, reload: recargarCuentas } = useResource(`cuentas-banco:${proveedor.id}`, () => provApi.cuentas(proveedor.id), { enabled: usaBanco || pagaCoffit });
   const copiar = (texto, aviso) => navigator.clipboard.writeText(texto)
     .then(() => toast(aviso, 'ok'), () => toast('No se pudo copiar al portapapeles.', 'err'));
   const copiarCuenta = (c) => copiar(c.cbuAlias, `Copiado: ${c.cbuAlias}`);
@@ -850,7 +851,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           {errorCuentas ? <div className={s.hint} style={{ margin: 0 }}>No se pudieron traer sus cuentas: {errorCuentas}</div>
             : cuentasBanco == null ? <div className={s.hint} style={{ margin: 0 }}>Cargando sus cuentas…</div>
             : cuentasBanco.length === 0 ? (
-              <div className={s.hint} style={{ margin: 0 }}>No tiene CBU ni alias cargado: se carga en su ficha (Proveedores › Padrón).</div>
+              <CuentaBancariaRapida proveedorId={proveedor.id} onCargada={recargarCuentas} />
             ) : cuentasBanco.map((c) => (
               <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
                 <span className={s.mono} style={{ fontWeight: 700, fontSize: 15 }}>{c.cbuAlias}</span>

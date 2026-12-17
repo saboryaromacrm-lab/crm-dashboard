@@ -9,6 +9,7 @@ import { useResource } from '@modules/ventas/hooks/useResource.js';
 import { errorMsg } from '@modules/ventas/services/ventas.api.js';
 import { money } from '@modules/productos/domain/format.js';
 import { s } from '@modules/productos/components/ui.jsx';
+import { CuentaBancariaRapida } from '@modules/proveedores/components/CuentaBancariaRapida.jsx';
 import { ModalShell } from '@modules/productos/components/Modal.jsx';
 import { prepararArchivo } from '@modules/productos/domain/leerFactura.js';
 import { copiarImagen, fotoAPng } from '@shared/utils/copiarImagen.js';
@@ -121,7 +122,7 @@ export function MotivoModal({ titulo, texto, rapidos = [], boton, onConfirmar, o
 
 /** Corregir la cuenta, el día o la nota. Si no se había podido hacer, vuelve a quedar para depositar. */
 export function CorregirModal({ d, onCerrar, onHecho }) {
-  const { data: cuentas, error: errorCuentas } = useResource(`dep-cuentas:${d.proveedorId}`, () => httpClient.get(`/proveedores/${d.proveedorId}/cuentas`));
+  const { data: cuentas, error: errorCuentas, reload: recargarCuentas } = useResource(`dep-cuentas:${d.proveedorId}`, () => httpClient.get(`/proveedores/${d.proveedorId}/cuentas`));
   const [cuentaId, setCuentaId] = useState(d.cuentaId ? String(d.cuentaId) : '');
   const [paraCuando, setParaCuando] = useState(d.paraCuando ?? '');
   const [nota, setNota] = useState(d.nota ?? '');
@@ -148,7 +149,7 @@ export function CorregirModal({ d, onCerrar, onHecho }) {
       <div className={s.field}>
         <label htmlFor="dep-cuenta">Cuenta del proveedor <span className={s.req}>*</span></label>
         {cuentas?.length === 0
-          ? <div className={s.hint} style={{ margin: 0 }}>No tiene CBU ni alias en su ficha: cargalo en Proveedores › Padrón.</div>
+          ? <CuentaBancariaRapida proveedorId={d.proveedorId} onCargada={recargarCuentas} />
           : (
             <select id="dep-cuenta" value={cuentaId} onChange={(e) => setCuentaId(e.target.value)}>
               <option value="">Elegí la cuenta…</option>
