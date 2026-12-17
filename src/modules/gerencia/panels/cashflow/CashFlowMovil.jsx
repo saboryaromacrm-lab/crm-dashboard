@@ -30,7 +30,6 @@ import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
-import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
@@ -235,21 +234,18 @@ function Inicio({ d, abrir, irA, actualizado, version, bump, avisar }) {
       )}
 
       <div className={c.acciones}>
-        <button type="button" className={c.accion} onClick={() => abrir({ tipo: 'conteo' })}>
+        {/* «Pagar a proveedor» se sacó el 17/12/2026 (pedido del dueño): va por «Sacar plata › Depósito a proveedor». Contar ocupa la fila entera. */}
+        <button type="button" className={c.accion} style={{ gridColumn: '1 / -1', minHeight: 0 }} onClick={() => abrir({ tipo: 'conteo' })}>
           <span className={c.accionIcono} data-tono="verde"><CalculateOutlinedIcon /></span>
           Contar mi caja<small>billete por billete</small>
         </button>
         <button type="button" className={c.accion} onClick={() => abrir({ tipo: 'egreso' })}>
           <span className={c.accionIcono} data-tono="rojo"><ArrowUpwardRoundedIcon /></span>
-          Sacar plata<small>retiro, depósito, gasto o cambio</small>
+          Sacar plata<small>retiro, depósito a proveedor, gasto o cambio</small>
         </button>
         <button type="button" className={c.accion} onClick={() => abrir({ tipo: 'ingreso' })}>
           <span className={c.accionIcono} data-tono="azul"><ArrowDownwardRoundedIcon /></span>
           Entró plata<small>aparte de los sobres</small>
-        </button>
-        <button type="button" className={c.accion} onClick={() => abrir({ tipo: 'pago' })}>
-          <span className={c.accionIcono} data-tono="naranja"><StorefrontOutlinedIcon /></span>
-          Pagar a proveedor<small>a sus facturas</small>
         </button>
       </div>
 
@@ -1196,7 +1192,6 @@ export function CashFlowMovil() {
         {(modal?.tipo === 'ingreso' || modal?.tipo === 'egreso') && (
           <MovimientoModal tipo={modal.tipo} conceptos={conceptos ?? []} saldo={saldo} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />
         )}
-        {modal?.tipo === 'pago' && <PagoProveedorModal saldo={saldo} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />}
         {modal?.tipo === 'sobre' && <SobreModal sobre={modal.sobre} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />}
         {modal?.tipo === 'sobreVer' && <SobreVer sobre={modal.sobre} onCerrar={cerrar} />}
         {modal?.tipo === 'descartar' && (
@@ -1247,8 +1242,7 @@ export function CashFlowMovil() {
             <div className={c.hoja}>
               {[
                 ['ingreso', 'Entró plata', 'Un ingreso aparte de los sobres', 'azul', ArrowDownwardRoundedIcon],
-                ['egreso', 'Sacar plata', 'Retiro, depósito, gasto o efectivo por transferencia', 'rojo', ArrowUpwardRoundedIcon],
-                ['pago', 'Pagar a un proveedor', 'Aplicado a sus facturas o gastos', 'naranja', StorefrontOutlinedIcon],
+                ['egreso', 'Sacar plata', 'Retiro, depósito a proveedor, gasto o efectivo por transferencia', 'rojo', ArrowUpwardRoundedIcon],
                 ['conteo', 'Contar mi caja', 'Billete por billete, contra el libro', 'verde', CalculateOutlinedIcon],
               ].map(([tipo, t, sub, tono, Icono]) => (
                 <button key={tipo} type="button" className={c.opcion} onClick={() => setModal({ tipo })}>
