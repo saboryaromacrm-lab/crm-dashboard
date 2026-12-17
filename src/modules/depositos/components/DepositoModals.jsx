@@ -50,7 +50,7 @@ export function DepositadoModal({ d, onCerrar, onHecho }) {
       foto: archivo.data, fotoNombre: archivo.nombre, fecha, comprobante: comprobante.trim(),
     });
     onHecho(r.registrado
-      ? `Listo: depósito de ${money(d.importe)} a ${d.proveedor} registrado.`
+      ? `Listo: depósito de ${money(d.importe)} a ${d.proveedor} registrado y controlado.`
       : `El depósito quedó guardado con la foto, pero el pago no se pudo registrar: ${r.error} Lo resuelve quien lo pidió.`, r.registrado ? 'ok' : 'error');
   });
 

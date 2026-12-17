@@ -10,7 +10,7 @@
 import { httpClient } from './httpClient.js';
 
 const INTERVALO_MS = 60000;
-const VACIO = { aviso: 0, pendientes: 0, sinCuenta: 0, noPude: 0, paraControlar: 0, sinRegistrar: 0, esDueno: false };
+const VACIO = { aviso: 0, pendientes: 0, sinCuenta: 0, noPude: 0, sinRegistrar: 0, esDueno: false };
 
 let _datos = VACIO;
 const _listeners = new Set();

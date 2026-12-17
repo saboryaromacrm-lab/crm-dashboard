@@ -1,6 +1,6 @@
 /**
  * EL AVISO DE LOS DEPÓSITOS (0262). Al colaborador: lo que tiene que
- * depositar. Al dueño: lo que tiene que controlar o resolver (no se pudo, se
+ * depositar. Al dueño: lo que tiene que resolver (no se pudo, se
  * depositó y el pago no entró, falta la cuenta). En la sección misma no se
  * muestra: ahí ya está todo a la vista.
  */
@@ -24,7 +24,6 @@ export function DepositosBanner() {
 
   const texto = d.esDueno
     ? [
-      d.paraControlar && plural(d.paraControlar, 'depósito hecho para controlar', 'depósitos hechos para controlar'),
       d.noPude && plural(d.noPude, 'que no se pudo hacer', 'que no se pudieron hacer'),
       d.sinRegistrar && plural(d.sinRegistrar, 'depositado sin el pago registrado', 'depositados sin el pago registrado'),
       d.sinCuenta && plural(d.sinCuenta, 'sin cuenta del proveedor', 'sin cuenta del proveedor'),

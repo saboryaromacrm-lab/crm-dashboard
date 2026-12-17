@@ -47,7 +47,7 @@ export function problema(d) {
 
 /**
  * Los pedidos abiertos en grupos, en el orden en que cada uno los mira. El
- * dueño: lo que tiene que resolver, lo que tiene que controlar y lo que espera.
+ * dueño: lo que tiene que resolver y lo que espera (con la foto queda controlado solo).
  * El colaborador: lo que tiene que depositar, lo que no pudo y lo hecho.
  */
 export function grupos(lista, esDueno) {
@@ -55,13 +55,12 @@ export function grupos(lista, esDueno) {
   if (esDueno) {
     return [
       { id: 'resolver', titulo: 'Para resolver', items: de((d) => problema(d)) },
-      { id: 'controlar', titulo: 'Depositados: mirá la foto y controlalos', items: de((d) => d.estado === 'depositado' && d.movimientoId) },
       { id: 'esperando', titulo: 'Esperando el depósito', items: de((d) => d.estado === 'pendiente' && d.cuentaId) },
     ].filter((g) => g.items.length);
   }
   return [
     { id: 'hacer', titulo: 'Para depositar', items: de((d) => d.estado === 'pendiente') },
     { id: 'no-pude', titulo: 'No los pudiste hacer', items: de((d) => d.estado === 'no_pude') },
-    { id: 'hechos', titulo: 'Hechos (falta que los controlen)', items: de((d) => d.estado === 'depositado') },
+    { id: 'hechos', titulo: 'Hechos (falta registrar el pago)', items: de((d) => d.estado === 'depositado') },
   ].filter((g) => g.items.length);
 }

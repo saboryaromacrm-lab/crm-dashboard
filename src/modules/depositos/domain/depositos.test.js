@@ -32,11 +32,11 @@ test('problema: lo que el dueño tiene que resolver', () => {
 test('grupos del dueño y del colaborador', () => {
   const lista = [
     d(1, 'pendiente'), d(2, 'pendiente', { cuentaId: null }), d(3, 'no_pude', { motivo: 'x' }),
-    d(4, 'depositado', { movimientoId: 7 }), d(5, 'depositado', { errorPago: 'x' }),
+    d(4, 'controlado', { movimientoId: 7 }), d(5, 'depositado', { errorPago: 'x' }),
   ];
   const dueno = grupos(lista, true);
-  assert.deepEqual(dueno.map((g) => [g.id, g.items.map((x) => x.id)]), [['resolver', [2, 3, 5]], ['controlar', [4]], ['esperando', [1]]]);
+  assert.deepEqual(dueno.map((g) => [g.id, g.items.map((x) => x.id)]), [['resolver', [2, 3, 5]], ['esperando', [1]]]);
   const colab = grupos(lista, false);
-  assert.deepEqual(colab.map((g) => [g.id, g.items.map((x) => x.id)]), [['hacer', [1, 2]], ['no-pude', [3]], ['hechos', [4, 5]]]);
+  assert.deepEqual(colab.map((g) => [g.id, g.items.map((x) => x.id)]), [['hacer', [1, 2]], ['no-pude', [3]], ['hechos', [5]]]);
   assert.deepEqual(grupos([], true), []);
 });

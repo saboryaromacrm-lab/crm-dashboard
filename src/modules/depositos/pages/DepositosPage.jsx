@@ -55,7 +55,7 @@ function Dato({ etiqueta, valor, copia, mono }) {
   );
 }
 
-function Tarjeta({ d, esDueno, deposita, abrir, controlar }) {
+function Tarjeta({ d, esDueno, deposita, abrir }) {
   const abierto = ['pendiente', 'no_pude'].includes(d.estado);
   const hecho = ['depositado', 'controlado'].includes(d.estado);
   const fecha = d.estado === 'pendiente' ? cuando(d.paraCuando, hoy()) : null;
@@ -103,7 +103,7 @@ function Tarjeta({ d, esDueno, deposita, abrir, controlar }) {
           `Pedido ${fmtFechaHora(d.pedidoEn)}${d.pedidoPor ? ` por ${d.pedidoPor}` : ''}`,
           d.documentos > 0 && `${d.documentos} factura(s)`,
           d.fechaDeposito && `depositado el ${diaVisible(d.fechaDeposito)}${d.depositadoPor ? ` por ${d.depositadoPor}` : ''}`,
-          d.controladoEn && `controlado por ${d.controladoPor || '—'}`,
+          d.controladoEn && (d.controladoPor ? `controlado por ${d.controladoPor}` : 'controlado al subir la foto'),
         ].filter(Boolean).join(' · ')}
       </div>
 
@@ -115,7 +115,6 @@ function Tarjeta({ d, esDueno, deposita, abrir, controlar }) {
           </>
         )}
         {hecho && d.fotoMime && <Btn onClick={() => abrir('foto', d)}>Ver la foto</Btn>}
-        {esDueno && d.estado === 'depositado' && d.movimientoId && <Btn variant="btn-primary" onClick={() => controlar(d)}>Controlado</Btn>}
         {esDueno && d.estado === 'depositado' && !d.movimientoId && <Btn variant="btn-primary" onClick={() => abrir('registrar', d)}>Registrar el pago…</Btn>}
         {esDueno && abierto && <Btn onClick={() => abrir('corregir', d)}>Corregir…</Btn>}
         {esDueno && abierto && <Btn onClick={() => abrir('cancelar', d)}>Cancelar…</Btn>}
@@ -143,12 +142,6 @@ export function DepositosPage() {
     contador.refrescar();
   };
   const abrir = (tipo, d) => { setAviso(null); setModal({ tipo, d }); };
-  const controlar = async (d) => {
-    try {
-      await httpClient.post(`/depositos/${d.id}/controlado`);
-      listo(`Controlado: depósito de ${money(d.importe)} a ${d.proveedor}.`);
-    } catch (e) { avisar(errorMsg(e), 'error'); }
-  };
   const motivo = (tipo) => ({
     noPude: {
       titulo: 'No pude depositarlo',
@@ -172,7 +165,7 @@ export function DepositosPage() {
       <PanelHead
         title="Depósitos"
         desc={esDueno
-          ? 'Los depósitos a proveedores que le pedís a tu colaborador. Se piden desde Proveedores › Pagarle o el Cash Flow, eligiendo «Que lo deposite». Al subir la foto se registra el pago y sale de la caja central.'
+          ? 'Los depósitos a proveedores que le pedís a tu colaborador. Se piden desde Proveedores › Pagarle o el Cash Flow, eligiendo «Que lo deposite». Al subir la foto se registra el pago, sale de la caja central y queda controlado (si algo estuvo mal, «Anular…» desde el Historial).'
           : 'Los depósitos que te pidieron: copiá cada dato, depositá y subí la foto del comprobante.'}
         actions={<Btn onClick={() => { reload(); contador.refrescar(); }} disabled={loading}>Actualizar</Btn>}
       />
@@ -189,7 +182,7 @@ export function DepositosPage() {
           {g.titulo && <h3 className={c.grupoTitulo}>{g.titulo} ({g.items.length})</h3>}
           <div className={c.tarjetas}>
             {g.items.map((d) => (
-              <Tarjeta key={d.id} d={d} esDueno={esDueno} deposita={deposita} abrir={abrir} controlar={controlar} />
+              <Tarjeta key={d.id} d={d} esDueno={esDueno} deposita={deposita} abrir={abrir} />
             ))}
           </div>
         </section>

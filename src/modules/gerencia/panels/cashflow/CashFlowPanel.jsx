@@ -737,6 +737,8 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   /* Un concepto que se aplica a un proveedor (0226; antes solo el depósito) o un cambio: el paso siguiente es el pago, con este importe. */
   const [aProveedor, setAProveedor] = useState(false);
   const [alProveedor, setAlProveedor] = useState(false);
+  /* «Depósito a proveedor» (17/12/2026, pedido del dueño): el botón «Pagar a un proveedor» de afuera se sacó; desde acá se va directo al pago, ya con depósito. */
+  const [depositoDirecto, setDepositoDirecto] = useState(false);
   /* Efectivo por transferencia (0191). */
   const [como, setComo] = useState('efectivo');
   const [cambioPor, setCambioPor] = useState('');
@@ -805,6 +807,14 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
       } catch (e) { setError(errorMsg(e)); }
     },
   );
+  if (depositoDirecto) {
+    return (
+      <PagoProveedorModal
+        inicial={{ medio: 'deposito' }} saldo={saldo}
+        onCerrar={onCerrar} onHecho={onHecho} onVolver={() => setDepositoDirecto(false)} avisar={avisar}
+      />
+    );
+  }
   if (aProv && alProveedor) {
     return (
       <PagoProveedorModal
@@ -826,6 +836,12 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
         : { texto: textoBoton(sc, tipo === 'ingreso' ? 'Registrar ingreso' : 'Registrar egreso', 'Sí, confirmar'), clase: 'btn-primary', onClick: confirmar },
     ]}>
       {!opciones.length && <Aviso tono="warn">No hay conceptos de {tipo} activos. Crealos en la pestaña «Conceptos».</Aviso>}
+      {tipo === 'egreso' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingBottom: 12, borderBottom: '1px solid var(--crm-color-border)' }}>
+          <Btn variant="btn-primary" onClick={() => setDepositoDirecto(true)}>Depósito a proveedor</Btn>
+          <span className={s.hint} style={{ margin: 0, flex: '1 1 220px' }}>Le depositás (o se lo pedís a tu colaborador) y elegís qué facturas paga.</span>
+        </div>
+      )}
       {tipo === 'egreso' && (
         <div className={s['form-grid']}>
           <Campo label="¿Cómo sale?" hint={esCambio ? 'Le das el efectivo a alguien y esa persona transfiere.' : undefined}>
@@ -927,9 +943,9 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
   const fijo = egreso ?? cambio;
   const esDep = egreso?.medio === 'deposito';
   /* `inicial` (21/11/2026): el proveedor de gastos elegido en «Sacar plata», con sus gastos para tildar. */
-  const [proveedorId, setProveedorId] = useState(inicial ? String(inicial.proveedorId) : '');
+  const [proveedorId, setProveedorId] = useState(inicial?.proveedorId ? String(inicial.proveedorId) : '');
   const [destino, setDestino] = useState(inicial?.destino ?? 'mercaderia');
-  const [medio, setMedio] = useState(egreso ? egreso.medio : cambio ? 'cambio' : 'efectivo');
+  const [medio, setMedio] = useState(egreso ? egreso.medio : cambio ? 'cambio' : inicial?.medio ?? 'efectivo');
   const [referencia, setReferencia] = useState('');
   const [cambioPor, setCambioPor] = useState(cambio?.cambioPor ?? '');
   const [fecha, setFecha] = useState(fijo?.fecha ?? hoy());
@@ -1127,8 +1143,9 @@ export function PagoProveedorModal({ saldo, onCerrar, onHecho, onVolver, avisar,
 }
 
 /**
- * LO QUE SE HACE CON LA CAJA (8/10/2026): entró plata, sacar plata, pagar a un
- * proveedor y —en el Resumen— contarla. Antes, en la PC, los ingresos y
+ * LO QUE SE HACE CON LA CAJA (8/10/2026): entró plata, sacar plata y —en el
+ * Resumen— contarla. «Pagar a un proveedor» se sacó de acá el 17/12/2026 (pedido
+ * del dueño): se llega desde «Sacar plata › Depósito a proveedor». Antes, en la PC, los ingresos y
  * retiros estaban solo dentro de «Movimientos» y el dueño no los encontraba
  * (en el celular están en la pantalla de entrada). Una sola pieza para las dos
  * pestañas: mismos botones, mismas ventanas, mismas confirmaciones.
@@ -1141,12 +1158,10 @@ function AccionesCaja({ saldo, enTransito, conceptos, conConteo, small, onHecho,
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
       <Btn variant="btn-ingreso" small={small} title="Un ingreso de efectivo aparte de los sobres" onClick={() => setAbierta('ingreso')}>+ Entró plata</Btn>
       <Btn variant="btn-delete" small={small} title="Un retiro, un depósito o un gasto, en efectivo o como efectivo por transferencia" onClick={() => setAbierta('egreso')}>− Sacar plata</Btn>
-      <Btn small={small} onClick={() => setAbierta('pago')}>Pagar a un proveedor</Btn>
       {conConteo && <Btn variant="btn-primary" small={small} onClick={() => setAbierta('conteo')}>Contar mi caja</Btn>}
       {(abierta === 'ingreso' || abierta === 'egreso') && (
         <MovimientoModal tipo={abierta} conceptos={conceptos} saldo={saldo} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />
       )}
-      {abierta === 'pago' && <PagoProveedorModal saldo={saldo} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />}
       {abierta === 'conteo' && <ConteoModal saldo={saldo} enTransito={enTransito} onCerrar={cerrar} onHecho={hecho} avisar={avisar} />}
     </div>
   );
