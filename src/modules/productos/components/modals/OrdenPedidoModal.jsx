@@ -14,6 +14,7 @@ import { sucursalOptions } from '../selectOptions.jsx';
 import { Btn, s } from '../ui.jsx';
 import { diasDesde, fechaHoraAr } from '@shared/utils/hora.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
+import { PERMISO_STOCK_PROMEDIO, StockPromedio } from '@modules/gerencia/panels/stock/StockPromedio.jsx';
 
 /** «Sin stock hace 10 días · desde el 07/12», debajo de un producto en 0 (ver `sinStock`). */
 function SinStockDesde({ info }) {
@@ -542,6 +543,8 @@ export function OrdenPedidoModal({ proveedorId: provInicial = '', sucursalId: su
             {antesFuera > 0 && ` ${antesFuera} de ellos no ${antesFuera === 1 ? 'está' : 'están'} en la lista de abajo (filtros o cambió el nombre).`}
           </div>
         )}
+        {/* Stock promedio, rotación y cobertura del proveedor (17/12/2026): solo quien ve la plata del stock. */}
+        {proveedor && store.can(PERMISO_STOCK_PROMEDIO) && <StockPromedio proveedorId={proveedor.id} className={s.hint} style={{ margin: 0 }} />}
         {!proveedor ? (
           <div className={cx(s.callout, s.info)}>Elegí el proveedor para ver qué le falta pedir.</div>
         ) : (

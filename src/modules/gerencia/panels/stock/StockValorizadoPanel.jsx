@@ -22,6 +22,7 @@ import { Barras } from '../metricas/graficos.jsx';
 import { compacto, fechaLarga, nombreMes, parte, pctTxt } from '../metricas/formato.js';
 import { Aviso, Bloque, Cargando, ConParte, Grilla, Tile, Tiles } from '../metricas/piezas.jsx';
 import { fechaHoraAr } from '@shared/utils/hora.js';
+import { StockPromedio } from './StockPromedio.jsx';
 import {
   AGRUPAR, CLASES_ABC, ESTADOS_STOCK, ORDENES_GRUPO,
   agruparStock, conVariacion, filtrarStock, marcarAbc, opcionesStock, ordenarStock, resumirStock, siguienteOrden,
@@ -237,6 +238,8 @@ export function StockValorizadoPanel() {
             <Tile label="Por agotarse" valor={num(r.porAgotarse, 0)} detalle="Menos de 7 días de stock" alerta={r.porAgotarse > 0} />
             {r.coffit > 0 && <Tile label="Guardado de Coffit" valor={money(r.coffit)} detalle="Ya se le cargó a Coffit: no suma" />}
           </Tiles>
+          {/* Del proveedor elegido arriba, o de todo el stock (17/12/2026). */}
+          <StockPromedio proveedorId={f.proveedor} className={s.hint} style={{ margin: 0 }} />
           <AvisoFalta n={r.sinCosto} activo={f.falta === 'costo'} onVer={alternarFalta('costo')}
             que="con stock y sin costo cargado" detalle=": valen $ 0 acá, así que la plata real es mayor." />
           <AvisoFalta n={r.sinPrecio} activo={f.falta === 'precio'} onVer={alternarFalta('precio')}
