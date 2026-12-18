@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { kgPorUnidadDe, vieneAlPeso, unidadesSugeridas, unidadesAlPeso, yaEntraronSegunHistorial } from './alPeso.js';
+import { kgPorUnidadDe, vieneAlPeso, unidadesSugeridas, unidadesAlPeso, yaEntraronSegunHistorial, precioPorMedida } from './alPeso.js';
 
 test('los kg de la horma salen del nombre', () => {
   assert.equal(kgPorUnidadDe('Queso Danbo S/lact la Serenisima Horma 3.5k Primacof'), 3.5);
@@ -63,4 +63,19 @@ test('ya entraron si el último papel del proveedor las trajo a menos de $1', ()
   assert.equal(yaEntraronSegunHistorial([c(1, '2026-10-21', 0, { estado: 'anulado' })], 2187, 126), false);
   assert.equal(yaEntraronSegunHistorial([c(1, '2026-10-21', 0, { proveedorId: 9 })], 2187, 126), false);
   assert.equal(yaEntraronSegunHistorial([], 2187, 126), false);
+});
+
+test('precioPorMedida: por unidad y por kilo (kilos del papel, granel, nombre) o por litro', () => {
+  const bondiola = precioPorMedida({ importe: 184494.21, cantidad: 1, unidad: 'u.', kg: 20.14, nombre: 'Bondiola de cerdo paladini x20.140' });
+  assert.equal(Math.round(bondiola.porU), 184494);
+  assert.equal(Math.round(bondiola.porKg), 9161);
+  const palta = precioPorMedida({ importe: 12979.88, cantidad: 1, unidad: 'u.', kg: null, nombre: 'Pulpa de palta pickers x450grs' });
+  assert.equal(Math.round(palta.porKg), 28844);
+  const crema = precioPorMedida({ importe: 1000, cantidad: 2, unidad: 'u.', kg: null, nombre: 'Crema x200ml' });
+  assert.equal(crema.porL, 2500);
+  const granel = precioPorMedida({ importe: 5000, cantidad: 2.5, unidad: 'kg', kg: 2.5, nombre: 'Almendras' });
+  assert.deepEqual(granel, { porU: null, porKg: 2000, porL: null });
+  const nc = precioPorMedida({ importe: -500, cantidad: -2, unidad: 'u.', kg: null, nombre: 'Algo' });
+  assert.equal(nc.porU, 250);
+  assert.deepEqual(precioPorMedida({ importe: 0, cantidad: 1, unidad: 'u.' }), { porU: null, porKg: null, porL: null });
 });

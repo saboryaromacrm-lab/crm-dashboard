@@ -22,6 +22,7 @@ import { TIPOS_DOC_GASTO, ESTADOS_GASTO } from '@modules/gastos/domain/constants
 import { useProductos } from '../context/ProductosContext.jsx';
 import { money, num, fmtFecha } from '../domain/format.js';
 import { TIPOS_COMPROBANTE } from '../domain/constants.js';
+import { precioPorMedida } from '../domain/alPeso.js';
 import { Table, Stat, Btn, Pill, usePaginado, s } from '../components/ui.jsx';
 import { PagoDeCoffitBarra } from './CoffitPagoBarra.jsx';
 
@@ -251,6 +252,7 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                           <th style={{ textAlign: 'right' }}>Desc.</th>
                           <th style={{ textAlign: 'right' }}>IVA</th>
                           <th style={{ textAlign: 'right' }}>A su cuenta</th>
+                          <th style={{ textAlign: 'right' }} title="Lo de su cuenta (precio final) dividido por las unidades y por los kilos o litros">Le queda</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -262,6 +264,17 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                             <td className={cx(s.num, s.mono)}>{it.descuento ? `${num(it.descuento, 1)}%` : '—'}</td>
                             <td className={cx(s.num, s.mono)}>{it.iva ? `${num(it.iva, 1)}%` : 'sin IVA'}</td>
                             <td className={cx(s.num, s.mono)} style={{ fontWeight: 600 }}>{money(it.aCuenta)}</td>
+                            <td className={cx(s.num, s.mono)} style={{ whiteSpace: 'nowrap' }}>
+                              {(() => {
+                                const m = precioPorMedida({ importe: it.aCuenta, cantidad: it.cantidad, unidad: it.unidad, kg: it.kg, nombre: it.nombre });
+                                const partes = [
+                                  m.porU != null && <div key="u">{money(m.porU)}<span className={s.muted}> /{it.unidad === 'paq.' ? 'paq.' : 'u.'}</span></div>,
+                                  m.porKg != null && <div key="kg" style={{ fontWeight: 700 }}>{money(m.porKg)}<span className={s.muted}> /kg</span></div>,
+                                  m.porL != null && <div key="l" style={{ fontWeight: 700 }}>{money(m.porL)}<span className={s.muted}> /litro</span></div>,
+                                ].filter(Boolean);
+                                return partes.length ? partes : <span className={s.muted}>—</span>;
+                              })()}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

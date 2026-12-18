@@ -108,3 +108,25 @@ export function yaEntraronSegunHistorial(comprobantes, productoId, proveedorId) 
   const renglon = ultimo.items.find((x) => Number(x.productoId) === pid);
   return (Number(renglon.costoUnitario) || 0) < 1;
 }
+
+/**
+ * CUÁNTO LE QUEDA A COFFIT POR UNIDAD Y POR KILO (18/12/2026, pedido de Lucas
+ * en Almacén › Coffit: «quiero ver cuánto queda precio por kg o por unidad»).
+ * `importe` es lo del renglón a su cuenta (precio final). Los kilos, en orden:
+ * los del renglón (papel, granel o paquete) o los del nombre × la cantidad
+ * («x450grs»); un líquido («x1lt», «x200ml») da el precio por litro.
+ * → { porU, porKg, porL }, cada uno null si no se puede saber.
+ */
+export function precioPorMedida({ importe, cantidad, unidad, kg, nombre }) {
+  const imp = Math.abs(Number(importe) || 0);
+  const cant = Math.abs(Number(cantidad) || 0);
+  const out = { porU: null, porKg: null, porL: null };
+  if (!(imp > 0) || !(cant > 0)) return out;
+  if (unidad !== 'kg') out.porU = imp / cant;
+  if (Number(kg) > 0) { out.porKg = imp / Math.abs(Number(kg)); return out; }
+  if (unidad === 'kg') { out.porKg = imp / cant; return out; }
+  const p = pesoDe(nombre);
+  if (p?.valor > 0 && p.unidad === 'g') out.porKg = imp / (cant * p.valor / 1000);
+  if (p?.valor > 0 && p.unidad === 'ml') out.porL = imp / (cant * p.valor / 1000);
+  return out;
+}
