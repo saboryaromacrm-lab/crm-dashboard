@@ -23,6 +23,8 @@ import { Btn, PanelHead, Stat, Table, VentaTag, fmtFechaHora, isoDate, money, nu
 const hoy = () => isoDate(new Date());
 const primeroDelMes = () => `${hoy().slice(0, 8)}01`;
 const pct = (v) => (v == null ? '—' : `${num(v, 1)}%`);
+/** Con dos decimales: la X3 arranca con porcentajes chicos (0,04 %) y a un decimal todo sería «0 %». */
+const pct2 = (v) => (v == null ? '—' : `${num(v, 2)}%`);
 const diaCorto = (d) => {
   const f = new Date(`${d}T12:00:00`);
   return f.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' });
@@ -129,6 +131,8 @@ export function VentasX3({ x3 }) {
               nota={conAhorro.length < productos.length ? `contra la góndola de hoy · sin dato en ${num(productos.length - conAhorro.length, 0)} producto(s) que ya no están en la X3` : 'contra el precio de góndola de hoy'}
             />
           </div>
+
+          {data.participacion && <ParticipacionX3 p={data.participacion} nombre={x3.nombre} />}
 
           {r.tickets === 0 && (
             <div className={`${s.callout} ${s.info}`} style={{ margin: 0 }}>
@@ -271,3 +275,93 @@ export function VentasX3({ x3 }) {
     </div>
   );
 }
+
+const fechaCorta = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+/** El lunes de la semana del día (para agrupar períodos largos). */
+const lunesDe = (d) => {
+  const f = new Date(`${d}T12:00:00Z`);
+  f.setUTCDate(f.getUTCDate() - ((f.getUTCDay() + 6) % 7));
+  return f.toISOString().slice(0, 10);
+};
+const porcDe = (a, de) => (de > 0 ? (a / de) * 100 : null);
+
+/**
+ * ¿CRECE LA X3? (18/12/2026, pedido de Lucas: «cuánto me representa de la venta
+ * total, para saber si realmente está creciendo o no»). La parte de la venta
+ * total que salió con la lista, contra el período anterior del mismo largo, y
+ * la serie día por día (semana por semana si el período pasa de un mes) para
+ * ver la tendencia. El segundo % —de lo vendido de los productos de la X3,
+ * cuánto salió con la X3— dice si la promo prende donde se puede aplicar.
+ */
+function ParticipacionX3({ p, nombre }) {
+  const ant = p.anterior;
+  const largo = Math.round((Date.parse(p.hasta) - Date.parse(p.desde)) / 86400000) + 1;
+  const porSemana = largo > 31;
+  const filas = useMemo(() => {
+    if (!porSemana) return p.serie.map((x) => ({ ...x, etiqueta: diaCorto(x.dia) }));
+    const g = new Map();
+    for (const x of p.serie) {
+      const k = lunesDe(x.dia);
+      const e = g.get(k) ?? { dia: k, total: 0, lista: 0, productos: 0 };
+      e.total += x.total; e.lista += x.lista; e.productos += x.productos;
+      g.set(k, e);
+    }
+    return [...g.values()].map((x) => ({ ...x, etiqueta: `semana del ${fechaCorta(x.dia)}`, porcVenta: porcDe(x.lista, x.total), porcProductos: porcDe(x.lista, x.productos) }));
+  }, [p.serie, porSemana]);
+  const maxPorc = Math.max(0.0001, ...filas.map((x) => x.porcVenta ?? 0));
+  const dif = p.porcVenta != null && ant?.porcVenta != null ? p.porcVenta - ant.porcVenta : null;
+  const veredicto = dif == null
+    ? (ant && ant.total > 0 ? `En el período anterior (${fechaCorta(ant.desde)} al ${fechaCorta(ant.hasta)}) no hubo ventas con la ${nombre}.` : null)
+    : Math.abs(dif) < 0.05
+      ? `Igual que el período anterior (${fechaCorta(ant.desde)} al ${fechaCorta(ant.hasta)}): ${pct(ant.porcVenta)}.`
+      : `${dif > 0 ? 'Creció' : 'Bajó'} ${num(Math.abs(dif), 1)} punto(s) contra el período anterior (${fechaCorta(ant.desde)} al ${fechaCorta(ant.hasta)}: ${pct(ant.porcVenta)}).`;
+
+  return (
+    <div>
+      <div className={s['section-title']}>¿Crece? La {nombre} sobre la venta total</div>
+      <div className={s.stats}>
+        <Stat
+          label="Parte de la venta total" value={p.porcVenta == null ? '—' : pct2(p.porcVenta)} accent={dif != null && dif > 0 ? 'accent-green' : undefined}
+          nota={`${money(p.lista)} de ${money(p.total)} vendidos en el período (con IVA)`}
+        />
+        <Stat
+          label="Período anterior" value={ant?.porcVenta == null ? '—' : pct2(ant.porcVenta)}
+          nota={`${fechaCorta(ant.desde)} al ${fechaCorta(ant.hasta)} · ${money(ant.lista)} de ${money(ant.total)}`}
+        />
+        <Stat
+          label="De lo vendido de sus productos" value={p.porcProductos == null ? '—' : pct2(p.porcProductos)}
+          nota={`de ${money(p.productos)} vendidos de los productos que hoy están en la ${nombre}, ${money(p.lista)} salieron con la lista`}
+        />
+      </div>
+      {veredicto && <div className={s.hint} style={{ marginTop: 6 }}>{veredicto}</div>}
+      {filas.length > 0 && (
+        <Table
+          cols={[
+            { h: porSemana ? 'Semana' : 'Día' }, { h: 'Venta total', num: true }, { h: `Con la ${nombre}`, num: true },
+            { h: '% de la venta', num: true }, { h: '' }, { h: 'Productos de la X3', num: true }, { h: '% de esos con X3', num: true },
+          ]}
+          movil="tabla"
+        >
+          {filas.map((x) => (
+            <tr key={x.dia}>
+              <td style={{ whiteSpace: 'nowrap' }}>{x.etiqueta}</td>
+              <td className={s.num}>{money(x.total)}</td>
+              <td className={s.num}>{money(x.lista)}</td>
+              <td className={s.num}>{x.porcVenta == null ? '—' : pct2(x.porcVenta)}</td>
+              <td style={{ width: '20%' }}>
+                <div aria-hidden style={{ height: 8, borderRadius: 4, background: 'var(--crm-color-primary)', width: `${Math.max(x.porcVenta ? 2 : 0, ((x.porcVenta ?? 0) / maxPorc) * 100)}%` }} />
+              </td>
+              <td className={s.num}>{money(x.productos)}</td>
+              <td className={s.num}>{x.porcProductos == null ? '—' : pct2(x.porcProductos)}</td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <div className={s.hint} style={{ marginTop: 6 }}>
+        Con IVA y con las devoluciones restadas, igual que arriba. «Productos de la X3» son los que están hoy en la lista:
+        si se agregó uno después, cuenta también para atrás.
+      </div>
+    </div>
+  );
+}
+

@@ -34,6 +34,8 @@ import {
 import { Btn, s } from '../components/ui.jsx';
 import { AyudaEncabezadoNavegador } from '@modules/productos/components/AyudaEncabezado.jsx';
 import { DisenadorCartel } from '../components/DisenadorCartel.jsx';
+import { useSearchParams } from 'react-router-dom';
+import { CartelesA4 } from './CartelesA4.jsx';
 
 const norm = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const money = (n) => `$${Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -56,6 +58,14 @@ export function CartelesPanel() {
   /** Los renglones a imprimir: `{ prodId, marca, nombre, cant }`. */
   const [filas, setFilas] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  /* La pestaña va en la URL: se puede dejar un acceso directo a la hoja A4. */
+  const [params, setParams] = useSearchParams();
+  const vista = params.get('vista') === 'rollo' ? 'rollo' : 'a4';
+  const elegirVista = (v) => {
+    const n = new URLSearchParams(params);
+    n.set('vista', v);
+    setParams(n, { replace: true });
+  };
 
   /*
    * EL CATÁLOGO VA CON SUCURSAL: el endpoint la exige (sin ella responde 400).
@@ -239,7 +249,11 @@ export function CartelesPanel() {
         </div>
       </div>
 
+      <PestanasCarteles vista={vista} elegir={elegirVista} />
+
       {errorCat && <div className={cx(s.callout, s.warn)}>{errorCat}</div>}
+
+      {vista === 'a4' ? <CartelesA4 catalogo={catalogo} items={items} sucursalId={ctx.sucursalId} toast={toast} /> : (<>
 
       {/* ---- Buscar y agregar ---- */}
       <div className={cx(s.card, s.cardPad)}>
@@ -375,6 +389,26 @@ export function CartelesPanel() {
           onCerrar={() => setDisenando(false)}
         />
       )}
+      </>)}
+    </div>
+  );
+}
+
+const PESTANAS = [['a4', 'Hoja A4 con precios (8 por hoja)'], ['rollo', 'Etiquetas en rollo']];
+
+/** Las dos formas de imprimir carteles (18/12/2026): la hoja A4 con los tres precios y la etiqueta autoadhesiva. */
+function PestanasCarteles({ vista, elegir }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="Tipo de cartel">
+      {PESTANAS.map(([id, label]) => (
+        <button
+          key={id} type="button" role="tab" aria-selected={vista === id} className={s.badge} onClick={() => elegir(id)}
+          style={{
+            cursor: 'pointer', padding: '7px 14px', fontSize: 13, border: '1px solid var(--crm-color-border)',
+            ...(vista === id ? { background: 'var(--crm-color-primary)', color: 'var(--crm-color-primary-contrast)', borderColor: 'var(--crm-color-primary)' } : {}),
+          }}
+        >{label}</button>
+      ))}
     </div>
   );
 }
