@@ -20,11 +20,30 @@
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const norm = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export const POR_HOJA = 8;
+/**
+ * EL TAMAÑO SEGÚN CUÁNTOS PRECIOS TIENE (18/12/2026, Lucas: «cómo hacemos para
+ * diferenciar los que tienen una lista, dos o tres, porque si no queda mal y
+ * sobra muchísimo cuando tienen una sola»). La etiqueta es tan alta como lo
+ * que lleva: con 3 precios entran 8 por hoja (2×4), con 2 entran 10 (2×5), con
+ * solo el de lista 14 (2×7). Se imprimen de a renglones de dos etiquetas iguales
+ * y los renglones de distinto alto comparten hoja, así no queda una hoja a
+ * medio llenar por tamaño; los cortes siguen siendo rectos (horizontales y uno
+ * al medio).
+ */
+export const POR_HOJA = { 3: 8, 2: 10, 1: 14 };
+const ALTO_HOJA_MM = 297 - 2 * 6;
+/** Alto del renglón de cada tamaño: la hoja entera dividida por los renglones que entran solos. */
+const ALTO_MM = { 3: ALTO_HOJA_MM / 4, 2: ALTO_HOJA_MM / 5, 1: ALTO_HOJA_MM / 7 };
+/** 1 (solo lista), 2 (lista y X3, o lista y mayorista) o 3. */
+export const cuantosPrecios = (d) => 1 + (d.x3 ? 1 : 0) + (d.may ? 1 : 0);
 const MARGEN_MM = 6;
 
-/** «$1.613» o «$1.613,50»: sin centavos cuando no hay. */
-export const plata = (n) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+/** «$1.613» o «$1.613,50»: sin centavos cuando no hay; si hay, siempre los dos («,50», no «,5»). */
+export const plata = (n) => {
+  const v = Number(n || 0);
+  const d = Math.round(v * 100) % 100 !== 0 ? 2 : 0;
+  return v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+};
 
 /** % de ahorro contra el precio de lista: entero y HACIA ABAJO, para no prometer de más. */
 export const porcAhorro = (lista, otro) => (lista > 0 && otro > 0 && otro < lista ? Math.floor(((lista - otro) / lista) * 100) : null);
@@ -108,15 +127,37 @@ function etiqueta(d) {
 </div>`;
 }
 
-/** Las hojas: de a 8, la última completada con lugares vacíos para que no se corra la grilla. */
+/**
+ * Las hojas. Primero los renglones de 3 precios, después los de 2 y al final
+ * los de 1, cada grupo en el orden en que vino (marca y nombre); un renglón son
+ * dos etiquetas del mismo tamaño (la última de un grupo impar va sola). Los
+ * renglones se apilan y cuando el siguiente ya no entra empieza otra hoja.
+ * Devuelve [[{ k, etiquetas: [a, b|null] }]]: hojas de renglones.
+ */
 export function hojas(datos) {
+  const renglones = [];
+  for (const k of [3, 2, 1]) {
+    const grupo = datos.filter((d) => cuantosPrecios(d) === k);
+    for (let i = 0; i < grupo.length; i += 2) renglones.push({ k, etiquetas: [grupo[i], grupo[i + 1] ?? null] });
+  }
   const out = [];
-  for (let i = 0; i < datos.length; i += POR_HOJA) {
-    const h = datos.slice(i, i + POR_HOJA);
-    while (h.length < POR_HOJA) h.push(null);
-    out.push(h);
+  let alto = Infinity;
+  for (const r of renglones) {
+    if (alto + ALTO_MM[r.k] > ALTO_HOJA_MM + 0.01) { out.push([]); alto = 0; }
+    out[out.length - 1].push(r);
+    alto += ALTO_MM[r.k];
   }
   return out;
+}
+
+/** { hojas: 2, detalle: '9 de tres precios, 1 de dos, 4 de uno' }. */
+export function resumenHojas(datos) {
+  const nombre = { 3: 'de tres precios', 2: 'de dos', 1: 'de uno' };
+  const partes = [3, 2, 1]
+    .map((k) => [k, datos.filter((d) => cuantosPrecios(d) === k).length])
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${nombre[k]}`);
+  return { hojas: hojas(datos).length, detalle: partes.join(', ') };
 }
 
 /**
@@ -125,21 +166,28 @@ export function hojas(datos) {
  * pantalla, sin cambiar lo impreso.
  */
 export function htmlHojasPrecios(datos, { titulo = 'Carteles de góndola A4', previa = null } = {}) {
-  const cuerpo = hojas(datos).map((h) => `<section class="hoja">${h.map(etiqueta).join('')}</section>`).join('');
+  const cuerpo = hojas(datos)
+    .map((h) => `<section class="hoja">${h.map((r) => `<div class="ren k${r.k}">${r.etiquetas.map(etiqueta).join('')}</div>`).join('')}</section>`)
+    .join('');
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
 <style>
 @page { size: A4; margin: ${MARGEN_MM}mm; }
 * { box-sizing: border-box; margin: 0; }
 html, body { padding: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif;
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.hoja { width: ${210 - 2 * MARGEN_MM}mm; height: ${297 - 2 * MARGEN_MM}mm; display: grid;
-  grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, 1fr); break-after: page; page-break-after: always; overflow: hidden; }
+.hoja { width: ${210 - 2 * MARGEN_MM}mm; height: ${ALTO_HOJA_MM}mm; display: flex; flex-direction: column;
+  break-after: page; page-break-after: always; overflow: hidden; }
+.ren { display: grid; grid-template-columns: 1fr 1fr; flex: none; min-height: 0; }
+${[3, 2, 1].map((k) => `.k${k} { height: ${ALTO_MM[k].toFixed(2)}mm; } .k${k} .filas { grid-template-rows: repeat(${k}, minmax(0, 1fr)); }`).join('\n')}
+.k1 .lis .pw { font-size: 30pt; line-height: 1.15; }
+.k1 .lis { border-color: #111; }
+.vacia { border-color: transparent; }
 .hoja:last-child { break-after: auto; page-break-after: auto; }
 .et { border: 0.25mm dashed #999; padding: 1.9mm 2.2mm 2.5mm; display: flex; flex-direction: column; gap: 1.6mm; overflow: hidden; min-width: 0; min-height: 0; }
 .cab { height: 15mm; flex: none; border-bottom: 0.45mm solid #111; padding-bottom: 1.2mm; display: flex; flex-direction: column; justify-content: flex-end; }
 .nom { font-size: 12pt; font-weight: 700; line-height: 1.12; max-height: 2.24em; overflow: hidden; }
 .mar { font-size: 9pt; line-height: 1.1; color: #444; text-transform: uppercase; letter-spacing: 0.4pt; margin-top: 0.3mm; }
-.filas { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 1.25mm; }
+.filas { flex: 1; min-height: 0; display: grid; gap: 1.25mm; }
 .f { display: flex; align-items: center; justify-content: space-between; gap: 1.8mm; padding: 0 2.2mm; border: 0.47mm solid #111; border-radius: 1.6mm; min-height: 0; overflow: hidden; }
 .izq, .der { display: flex; flex-direction: column; gap: 0.6mm; white-space: nowrap; }
 .izq { align-items: flex-start; min-width: 0; }

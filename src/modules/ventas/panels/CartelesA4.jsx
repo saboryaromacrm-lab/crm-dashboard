@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { MAX_ETIQUETAS, imprimirHtml } from '@core/services/imprimir.js';
 import { Btn, s } from '../components/ui.jsx';
-import { POR_HOJA, htmlHojasPrecios, listasDelCatalogo, plata, preciosCartel } from '../domain/cartelesA4.js';
+import { htmlHojasPrecios, listasDelCatalogo, plata, preciosCartel, resumenHojas } from '../domain/cartelesA4.js';
 
 const norm = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const CLAVE_MARCAS = 'cartelesA4.marcas';
@@ -84,11 +84,12 @@ export function CartelesA4({ catalogo, items, sucursalId, toast }) {
   const sinStock = deLasMarcas.filter(({ p }) => { const st = stockAca(p); return st != null && st <= 0; });
 
   const datos = elegidos.map(({ p, precios }) => ({ nombre: textoNombre(p), marca: textoMarca(p), ...precios }));
-  const nHojas = Math.ceil(datos.length / POR_HOJA);
+  const { hojas: nHojas, detalle } = resumenHojas(datos);
+  const clavePrevia = JSON.stringify(datos);
   const previa = useMemo(
-    () => (datos.length ? htmlHojasPrecios(datos.slice(0, POR_HOJA), { previa: 0.55 }) : ''),
+    () => (datos.length ? htmlHojasPrecios(datos, { previa: 0.55 }) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(datos.slice(0, POR_HOJA))],
+    [clavePrevia],
   );
 
   const imprimir = () => {
@@ -111,9 +112,10 @@ export function CartelesA4({ catalogo, items, sucursalId, toast }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--crm-space-4)' }}>
       <div className={s.hint} style={{ margin: 0 }}>
-        8 etiquetas por hoja A4 con el <strong>precio de lista</strong>, la <strong>ESPECIAL X3</strong> y
-        la <strong>mayorista (efectivo o transferencia)</strong>, cada una con su % de ahorro. Una fila que el producto no
-        tiene (sin X3, sin mayorista) no se imprime. Los precios salen del catálogo de la caja, con IVA.
+        Etiquetas en hoja A4 con el <strong>precio de lista</strong>, la <strong>ESPECIAL X3</strong> y
+        la <strong>mayorista (efectivo o transferencia)</strong>, cada una con su % de ahorro. El tamaño va según los precios
+        que tenga: con los <strong>3</strong>, 8 por hoja; con <strong>2</strong>, 10; con <strong>solo el de lista</strong>, 14.
+        Los tamaños se acomodan juntos en la hoja para no gastar papel. Los precios salen del catálogo de la caja, con IVA.
       </div>
 
       {/* ---- 1. Las marcas ---- */}
@@ -205,7 +207,7 @@ export function CartelesA4({ catalogo, items, sucursalId, toast }) {
       <div className={cx(s.card, s.cardPad)} style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <h3 className={s['card-title']} style={{ margin: 0 }}>3. Imprimir</h3>
-          <span className={s.muted}>{datos.length} etiqueta(s) · {nHojas} hoja(s) de {POR_HOJA}</span>
+          <span className={s.muted}>{datos.length} etiqueta(s) · {nHojas} hoja(s){detalle ? ` · ${detalle}` : ''}</span>
           <span style={{ flex: 1 }} />
           <Btn variant="btn-primary" onClick={imprimir} disabled={!datos.length}>
             Imprimir {nHojas || ''} hoja(s) A4
@@ -217,11 +219,11 @@ export function CartelesA4({ catalogo, items, sucursalId, toast }) {
         </div>
         {previa ? (
           <iframe
-            title="Vista previa de la primera hoja" srcDoc={previa}
+            title="Vista previa de las hojas" srcDoc={previa}
             style={{ width: 470, maxWidth: '100%', height: 680, border: '1px solid var(--crm-color-border)', borderRadius: 'var(--crm-radius-sm)', background: '#e8e8e8' }}
           />
         ) : (
-          <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>Elegí una marca arriba y acá aparece la vista previa de la primera hoja.</div>
+          <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>Elegí una marca arriba y acá aparece la vista previa de las hojas.</div>
         )}
       </div>
     </div>

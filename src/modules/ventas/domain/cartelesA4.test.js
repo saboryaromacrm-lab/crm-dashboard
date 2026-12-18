@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escalaPrecio, hojas, htmlHojasPrecios, listasDelCatalogo, porcAhorro, preciosCartel, POR_HOJA } from './cartelesA4.js';
+import { cuantosPrecios, escalaPrecio, hojas, htmlHojasPrecios, listasDelCatalogo, plata, porcAhorro, preciosCartel, resumenHojas, POR_HOJA } from './cartelesA4.js';
 
 const catalogo = {
   listas: [
@@ -59,15 +59,28 @@ test('porcAhorro y escalaPrecio', () => {
   assert.equal(escalaPrecio('12.345,50'), 6 / 9);
 });
 
-test('hojas de a 8 y el documento escapa el nombre', () => {
-  const datos = Array.from({ length: 9 }, (_, i) => ({ nombre: `P${i} <b>`, marca: 'CC', ...preciosCartel(gelatina, ctx) }));
+test('hojas: renglones de dos del mismo tamaño, los tamaños comparten hoja hasta llenarla', () => {
+  const tres = preciosCartel(gelatina, ctx);
+  const datos = [
+    ...Array.from({ length: 9 }, (_, i) => ({ nombre: `T${i} <b>`, marca: 'CC', ...tres })),
+    { nombre: 'Lista y X3', marca: 'X', lista: 100, x3: tres.x3, may: null },
+    ...Array.from({ length: 4 }, (_, i) => ({ nombre: `U${i}`, marca: 'X', lista: 100, x3: null, may: null })),
+  ];
   const hs = hojas(datos);
-  assert.equal(hs.length, 2);
-  assert.equal(hs[1].length, POR_HOJA);
-  assert.equal(hs[1].filter(Boolean).length, 1);
+  // 9 de tres precios = 5 renglones (4 llenan la hoja 1); el 5.º (T8 solo), el de dos y los 2 de uno van en la hoja 2.
+  assert.deepEqual(hs.map((h) => h.map((r) => `${r.k}:${r.etiquetas.filter(Boolean).length}`)), [['3:2', '3:2', '3:2', '3:2'], ['3:1', '2:1', '1:2', '1:2']]);
+  assert.equal(cuantosPrecios(datos[9]), 2);
+  assert.deepEqual(resumenHojas(datos), { hojas: 2, detalle: '9 de tres precios, 1 de dos, 4 de uno' });
+  // Solo de un precio: 14 por hoja.
+  const unos = Array.from({ length: 15 }, (_, i) => ({ nombre: `U${i}`, lista: 1, x3: null, may: null }));
+  assert.deepEqual(hojas(unos).map((h) => h.length), [7, 1]);
+  assert.equal(POR_HOJA[1], 14);
+  assert.equal(plata(123456.5), '123.456,50');
+  assert.equal(plata(1613), '1.613');
   const html = htmlHojasPrecios(datos);
-  assert.ok(html.includes('P0 &lt;b&gt;'));
+  assert.ok(html.includes('T0 &lt;b&gt;'));
   assert.ok(html.includes('MINORISTA ESPECIAL X3'));
   assert.ok(html.includes('EFECTIVO O TRANSF.'));
   assert.ok(html.includes('AHORRÁS 24%'));
+  assert.equal((html.match(/<section class="hoja/g) || []).length, 2);
 });
