@@ -30,6 +30,8 @@ export function QueLoDeposite({ proveedorId, valor, onChange }) {
   const { data: colaboradores } = useResource('depositos:colaboradores', () => httpClient.get('/depositos/colaboradores'));
   const { data: cuentas, reload: recargarCuentas } = useResource(`dep-cuentas:${proveedorId}`, () => httpClient.get(`/proveedores/${proveedorId}/cuentas`), { enabled: valor.activo && !!proveedorId });
   const poner = (campo) => (e) => onChange({ ...valor, [campo]: e.target.value });
+  /* La cuenta recién cargada o corregida queda elegida. */
+  const cargada = (c) => { onChange({ ...valor, cuentaId: String(c.id) }); recargarCuentas(); };
   /* Con una sola cuenta en la ficha, esa; al cambiar de proveedor, la elegida ya no vale. */
   useEffect(() => {
     if (!cuentas) return;
@@ -53,7 +55,7 @@ export function QueLoDeposite({ proveedorId, valor, onChange }) {
             No se registra todavía: le aparece en Depósitos con la cuenta para copiar. Cuando sube la foto, se registra el pago con lo que tildaste y sale de la caja central.
           </div>
           {cuentas?.length === 0 ? (
-            <CuentaBancariaRapida proveedorId={proveedorId} onCargada={recargarCuentas} rojo />
+            <CuentaBancariaRapida proveedorId={proveedorId} cuentas={cuentas} onCargada={cargada} rojo />
           ) : (
             <div className={s.field}>
               <label htmlFor="qld-cuenta">A qué cuenta <span className={s.req}>*</span></label>
@@ -61,6 +63,12 @@ export function QueLoDeposite({ proveedorId, valor, onChange }) {
                 <option value="">{cuentas ? 'Elegí la cuenta…' : 'Cargando sus cuentas…'}</option>
                 {(cuentas ?? []).map((c) => <option key={c.id} value={c.id}>{[c.cbuAlias, c.titular, c.descripcion].filter(Boolean).join(' · ')}</option>)}
               </select>
+              {cuentas && (
+                <CuentaBancariaRapida
+                  proveedorId={proveedorId} cuentas={cuentas} onCargada={cargada}
+                  seleccionada={cuentas.find((c) => String(c.id) === valor.cuentaId) ?? null}
+                />
+              )}
             </div>
           )}
           <div className={s['form-grid']}>

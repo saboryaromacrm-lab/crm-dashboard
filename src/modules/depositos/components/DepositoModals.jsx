@@ -127,6 +127,7 @@ export function CorregirModal({ d, onCerrar, onHecho }) {
   const [paraCuando, setParaCuando] = useState(d.paraCuando ?? '');
   const [nota, setNota] = useState(d.nota ?? '');
   const { enviando, error, enviar } = useEnvio();
+  const cargada = (c) => { setCuentaId(String(c.id)); recargarCuentas(); };
   /* Con una sola cuenta en la ficha, esa. */
   useEffect(() => {
     if (!cuentaId && cuentas?.length === 1) setCuentaId(String(cuentas[0].id));
@@ -149,12 +150,20 @@ export function CorregirModal({ d, onCerrar, onHecho }) {
       <div className={s.field}>
         <label htmlFor="dep-cuenta">Cuenta del proveedor <span className={s.req}>*</span></label>
         {cuentas?.length === 0
-          ? <CuentaBancariaRapida proveedorId={d.proveedorId} onCargada={recargarCuentas} />
+          ? <CuentaBancariaRapida proveedorId={d.proveedorId} cuentas={cuentas} onCargada={cargada} />
           : (
-            <select id="dep-cuenta" value={cuentaId} onChange={(e) => setCuentaId(e.target.value)}>
-              <option value="">Elegí la cuenta…</option>
-              {(cuentas ?? []).map((x) => <option key={x.id} value={x.id}>{[x.cbuAlias, x.titular, x.descripcion].filter(Boolean).join(' · ')}</option>)}
-            </select>
+            <>
+              <select id="dep-cuenta" value={cuentaId} onChange={(e) => setCuentaId(e.target.value)}>
+                <option value="">Elegí la cuenta…</option>
+                {(cuentas ?? []).map((x) => <option key={x.id} value={x.id}>{[x.cbuAlias, x.titular, x.descripcion].filter(Boolean).join(' · ')}</option>)}
+              </select>
+              {cuentas && (
+                <CuentaBancariaRapida
+                  proveedorId={d.proveedorId} cuentas={cuentas} onCargada={cargada}
+                  seleccionada={cuentas.find((x) => String(x.id) === cuentaId) ?? null}
+                />
+              )}
+            </>
           )}
       </div>
       <div className={s['form-grid']}>

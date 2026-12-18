@@ -46,6 +46,9 @@ export const provApi = {
   /** Los rubros de gastos (0240): para fijarle a un proveedor el suyo. Sin acceso a Gastos, la ficha no lo muestra. */
   rubrosGasto: () => httpClient.get('/gastos/categorias'),
   guardarCuentas: (id, cuentas) => httpClient.put(`/proveedores/${id}/cuentas`, { cuentas }),
+  /** Una cuenta suelta, desde el pago (17/12/2026): agregar no pisa las demás; editar conserva el id. */
+  agregarCuenta: (id, cuenta) => httpClient.post(`/proveedores/${id}/cuentas`, cuenta),
+  editarCuenta: (id, cuentaId, cuenta) => httpClient.patch(`/proveedores/${id}/cuentas/${cuentaId}`, cuenta),
   /* La migración desde el sistema viejo (26/8): el CSV del padrón entero en
    * una pasada, y el tilde manual de "terminé con este proveedor". */
   importarProveedores: (filas) => httpClient.post('/proveedores/importar', { filas }),
@@ -128,7 +131,8 @@ export const provApi = {
   crearPagoDesdeCajaCentral: (data) => httpClient.post('/cashflow/pagos', data),
   /** Los pagos con filtros (`cambio: true` = efectivo por transferencia, 0175). */
   pagos: (filtros) => httpClient.get(`/pagos-proveedor${qs(filtros)}`),
-  anularPago: (id, motivo) => httpClient.post(`/pagos-proveedor/${id}/anular`, { motivo }),
+  /** `desaplicar` (18/12/2026): anula aunque esté aplicado; esos documentos vuelven a deber. */
+  anularPago: (id, motivo, desaplicar = false) => httpClient.post(`/pagos-proveedor/${id}/anular`, { motivo, desaplicar }),
   /** Modificar un pago (19/11/2026): qué se puede cambiar, y guardar el cambio. */
   edicionPago: (id) => httpClient.get(`/pagos-proveedor/${id}/edicion`),
   editarPago: (id, data) => httpClient.patch(`/pagos-proveedor/${id}`, data),

@@ -722,12 +722,14 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
                 {m.kind === 'pago' && !m.agrupado && esJefe && (
                   <Btn small onClick={() => openModal('editarPago', { pagoId: m.id, onChange: refrescar })}>Modificar</Btn>
                 )}
-                {/* Anular solo si no tiene NADA aplicado: con imputaciones vivas
-                    la API lo rechaza, y ofrecerlo sería un botón roto. */}
-                {m.kind === 'pago' && !m.agrupado && esJefe && m.aplicado <= EPS && (
+                {/* Anular (18/12/2026): también aplicado; la ventana dice a qué y se desaplica en el mismo paso. */}
+                {m.kind === 'pago' && !m.agrupado && esJefe && (
                   <Btn
                     small
-                    onClick={() => openModal('anularPago', { pagoId: m.id, importe: m.haber, onChange: refrescar })}
+                    onClick={() => openModal('anularPago', {
+                      pagoId: m.id, importe: m.haber, onChange: refrescar,
+                      aplicadoA: (m.aplicadoA ?? []).filter((d) => d.importe > EPS).map((d) => `${d.etiqueta} (${money(d.importe)})`),
+                    })}
                   >
                     Anular
                   </Btn>

@@ -851,7 +851,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           {errorCuentas ? <div className={s.hint} style={{ margin: 0 }}>No se pudieron traer sus cuentas: {errorCuentas}</div>
             : cuentasBanco == null ? <div className={s.hint} style={{ margin: 0 }}>Cargando sus cuentas…</div>
             : cuentasBanco.length === 0 ? (
-              <CuentaBancariaRapida proveedorId={proveedor.id} onCargada={recargarCuentas} />
+              <CuentaBancariaRapida proveedorId={proveedor.id} cuentas={cuentasBanco} onCargada={recargarCuentas} />
             ) : cuentasBanco.map((c) => (
               <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
                 <span className={s.mono} style={{ fontWeight: 700, fontSize: 15 }}>{c.cbuAlias}</span>
@@ -861,6 +861,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
                 )}
               </div>
             ))}
+          {cuentasBanco?.length > 0 && <CuentaBancariaRapida proveedorId={proveedor.id} cuentas={cuentasBanco} onCargada={recargarCuentas} />}
         </div>
       )}
 
@@ -1009,14 +1010,18 @@ export function AplicarPagoModal({ pago, docs = [], onChange }) {
   );
 }
 
-/** Anular un pago: solo si no tiene nada aplicado, y con motivo escrito. */
-export function AnularPagoModal({ pagoId, importe, onChange }) {
+/**
+ * Anular un pago, con motivo escrito. Si está aplicado (18/12/2026, pedido de
+ * Lucas: «permitime eliminar la transferencia que hice»), se avisa a qué y se
+ * desaplica en el mismo paso: esos documentos vuelven a quedar debiendo.
+ */
+export function AnularPagoModal({ pagoId, importe, aplicadoA = [], onChange }) {
   const { act, closeModal, toast } = useProveedores();
   const [motivo, setMotivo] = useState('');
 
   const anular = async () => {
     if (!motivo.trim()) { toast('Escribí por qué se anula.', 'err'); return; }
-    const ok = await act(provApi.anularPago(pagoId, motivo.trim()), 'Pago anulado.');
+    const ok = await act(provApi.anularPago(pagoId, motivo.trim(), aplicadoA.length > 0), 'Pago anulado.');
     if (ok) onChange?.();
   };
 
@@ -1029,6 +1034,12 @@ export function AnularPagoModal({ pagoId, importe, onChange }) {
         { texto: 'Anular', clase: 'btn-delete', onClick: anular },
       ]}
     >
+      {aplicadoA.length > 0 && (
+        <div className={cx(s.callout, s.warn)}>
+          Está aplicado a <strong>{aplicadoA.join(' · ')}</strong>. Al anularlo se desaplica:
+          {aplicadoA.length === 1 ? ' ese documento vuelve' : ' esos documentos vuelven'} a quedar debiendo lo que este pago cubría.
+        </div>
+      )}
       <div className={cx(s.callout, s.warn)}>
         Si el pago salió de un turno de caja <strong>todavía abierto</strong>, se elimina también ese
         egreso y la caja vuelve a cuadrar sola. Si el turno ya se cerró, la anulación se rechaza:
