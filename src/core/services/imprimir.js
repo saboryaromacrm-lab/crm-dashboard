@@ -1462,6 +1462,24 @@ export async function imprimirDocumento(tipoDoc, { titulo, cuerpo, pie, esTicket
   return true;
 }
 
+/**
+ * Imprimir un documento YA ARMADO (18/12/2026, etiquetas X3 en A4): mismo
+ * camino que `imprimirDocumento` —ventana, o marco oculto si no hay clic o la
+ * ventana se bloquea— para un HTML que trae su propia hoja y su propio @page.
+ */
+export function imprimirHtml(html) {
+  const sinClic = typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.isActive;
+  if (sinClic) return imprimirEnMarco(html);
+  const w = window.open('', '_blank', 'width=900,height=1000');
+  if (!w) return imprimirEnMarco(html);
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  w.focus();
+  setTimeout(() => w.print(), 250);
+  return true;
+}
+
 /* ==================================================================== *
  * COMPROBANTE FISCAL (RG 1415 · QR de la RG 4892)
  * ==================================================================== */

@@ -29,6 +29,8 @@ import {
   MINIMO_X3, NOMBRE_X3, buscarListaX3, crearFilaMayorista, filasX3, norm, textoCartelMarca, textoCartelNombre,
 } from '../domain/especialX3.js';
 import { Table, PanelHead, Btn, Stat, usePaginado, s } from '../components/ui.jsx';
+import { imprimirHtml } from '@core/services/imprimir.js';
+import { POR_HOJA, datosEtiqueta, htmlHojasX3 } from '../domain/etiquetasX3A4.js';
 
 /** En el cartel, con centavos: el mismo formato que Carteles de góndola. */
 const plata = (n) => `$${Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -237,6 +239,7 @@ export function EspecialX3Panel() {
         ))}
       </Table>
 
+      <EtiquetasA4X3 filas={sel.size ? elegidas : filas} deSeleccion={sel.size > 0} toast={toast} />
       <CartelesX3 filas={sel.size ? elegidas : filas} deSeleccion={sel.size > 0} toast={toast} />
     </div>
   );
@@ -333,6 +336,46 @@ function Sacar({ x3, elegidas, onListo, onCerrar }) {
         <Btn small variant="btn-delete" disabled={ocupado} onClick={sacar}>{ocupado ? 'Sacando…' : 'Sí, sacarlos'}</Btn>
         <Btn small onClick={onCerrar}>Cancelar</Btn>
       </div>
+    </div>
+  );
+}
+
+/**
+ * ETIQUETAS X3 EN A4 (18/12/2026): 12 por hoja, 2 columnas × 6, con el precio
+ * de lista, el X3 c/u bien grande y el total de llevar el mínimo. La vista
+ * previa es la primera hoja, con el mismo HTML que va a la impresora.
+ */
+function EtiquetasA4X3({ filas, deSeleccion, toast }) {
+  const imprimibles = filas.filter((f) => f.x3 != null && !f.nuncaAplica && f.estado !== 'archivado');
+  const datos = imprimibles.map((f) => datosEtiqueta(f, { nombre: textoCartelNombre(f), marca: textoCartelMarca(f) }));
+  const nHojas = Math.ceil(datos.length / POR_HOJA);
+  const previa = datos.length ? htmlHojasX3(datos.slice(0, POR_HOJA), { previa: 0.6 }) : '';
+  const imprimir = () => {
+    if (!datos.length) { toast('No hay etiquetas para imprimir con este filtro.', 'err'); return; }
+    if (datos.length > MAX_ETIQUETAS) { toast(`Son ${datos.length} etiquetas y el tope es ${MAX_ETIQUETAS}: filtrá por marca.`, 'err'); return; }
+    if (!imprimirHtml(htmlHojasX3(datos))) { toast('El navegador no dejó imprimir: permitile abrir ventanas emergentes.', 'err'); return; }
+    toast(`${datos.length} etiqueta(s) en ${nHojas} hoja(s) A4 a la impresora.`, 'ok');
+  };
+  return (
+    <div className={cx(s.card, s.cardPad)} style={{ display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <h3 className={s['card-title']} style={{ margin: 0 }}>Etiquetas en hoja A4</h3>
+        <span className={s.muted}>
+          {num(datos.length, 0)} etiqueta(s) · {num(nHojas, 0)} hoja(s) de {POR_HOJA} · {deSeleccion ? 'de los elegidos' : 'de los que se ven en la tabla'}
+        </span>
+        <span style={{ flex: 1 }} />
+        <Btn variant="btn-primary" small disabled={!datos.length} onClick={imprimir}>Imprimir {num(nHojas, 0)} hoja(s) A4</Btn>
+      </div>
+      <div className={s.hint} style={{ margin: 0 }}>
+        2 columnas × 6 filas, 99 × 47,5 mm cada una, con la línea punteada para cortar. En la ventana de impresión elegí
+        tamaño A4 y escala 100 % («Tamaño real»), sin «Ajustar a la página».
+      </div>
+      {previa && (
+        <iframe
+          title="Vista previa de la hoja de etiquetas X3" srcDoc={previa}
+          style={{ width: 540, maxWidth: '100%', height: 740, border: '1px solid var(--crm-color-border)', borderRadius: 'var(--crm-radius-sm)', background: '#e8e8e8' }}
+        />
+      )}
     </div>
   );
 }

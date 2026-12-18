@@ -35,6 +35,9 @@ function qs(params = {}) {
 }
 
 export const ventasApi = {
+  /** ESPECIAL X3 › Ventas (18/12/2026): lo vendido con una lista. `{ listaId, desde, hasta, sucursalId }` */
+  ventasDeLista: (q) => httpClient.get(`/ventas-de-lista?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v != null))}`),
+
   /* Catálogos del módulo (chicos, se cargan una vez). */
   bootstrap: () => httpClient.get('/ventas/bootstrap'),
 

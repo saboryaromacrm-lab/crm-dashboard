@@ -6,6 +6,9 @@ import { MargenesPanel } from '@modules/productos/panels/MargenesPanel.jsx';
 import { EspecialX3Panel } from '@modules/productos/panels/EspecialX3Panel.jsx';
 import { ModalHost } from '@modules/productos/components/ModalHost.jsx';
 import { Btn, s } from '@modules/productos/components/ui.jsx';
+import { useSearchParams } from 'react-router-dom';
+import { buscarListaX3 } from '@modules/productos/domain/especialX3.js';
+import { VentasX3 } from './VentasX3.jsx';
 
 /*
  * LISTAS DE PRECIOS, AHORA EN VENTAS (3/10/2026, pedido del dueño): la misma
@@ -56,11 +59,46 @@ export function ListasPreciosPanel() {
   );
 }
 
-/** ESPECIAL X3 (15/12/2026): su propia sección, con el mismo contexto de productos. */
+/**
+ * ESPECIAL X3 (15/12/2026): su propia sección, con el mismo contexto de productos.
+ * Dos pestañas (18/12/2026): los productos de la lista y lo que se vendió con ella.
+ */
 export function EspecialX3VentasPanel() {
   return (
     <ProductosProvider panels={[]}>
-      <Contenido cargando="Cargando la ESPECIAL X3…"><EspecialX3Panel /></Contenido>
+      <Contenido cargando="Cargando la ESPECIAL X3…"><X3ConPestanas /></Contenido>
     </ProductosProvider>
+  );
+}
+
+const PESTANAS_X3 = [['productos', 'Productos de la X3'], ['ventas', 'Ventas y estadísticas']];
+
+function X3ConPestanas() {
+  const { store } = useProductos();
+  const [params, setParams] = useSearchParams();
+  const x3 = buscarListaX3(store.state.listasCatalogo?.listas ?? []);
+  const vista = params.get('vista') === 'ventas' && x3 ? 'ventas' : 'productos';
+  const elegir = (v) => {
+    const n = new URLSearchParams(params);
+    if (v === 'productos') n.delete('vista'); else n.set('vista', v);
+    setParams(n, { replace: true });
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--crm-space-4)' }}>
+      {x3 && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="ESPECIAL X3">
+          {PESTANAS_X3.map(([id, label]) => (
+            <button
+              key={id} type="button" role="tab" aria-selected={vista === id} className={s.badge} onClick={() => elegir(id)}
+              style={{
+                cursor: 'pointer', padding: '7px 14px', fontSize: 13, border: '1px solid var(--crm-color-border)',
+                ...(vista === id ? { background: 'var(--crm-color-primary)', color: 'var(--crm-color-primary-contrast)', borderColor: 'var(--crm-color-primary)' } : {}),
+              }}
+            >{label}</button>
+          ))}
+        </div>
+      )}
+      {vista === 'ventas' ? <VentasX3 x3={x3} /> : <EspecialX3Panel />}
+    </div>
   );
 }
