@@ -55,16 +55,32 @@ export function VentasX3({ x3 }) {
   const baseId = Number(store.state.configVentas?.listaBaseId) || null;
   const gondolaDe = useMemo(() => {
     const filas = filasX3(store.state.productos, { x3Id: x3.id, baseId, filaMayorista: crearFilaMayorista(listas ?? []) });
-    return new Map(filas.filter((f) => f.gondola != null).map((f) => [f.productoId, f.gondola]));
+    return new Map(filas.filter((f) => f.gondola != null).map((f) => [f.productoId, { gondola: f.gondola, x3: f.x3 }]));
   }, [store.state.productos, x3.id, baseId, listas]);
 
   const productos = useMemo(() => (data?.productos ?? []).map((p) => {
-    const g = p.presentacionId ? null : gondolaDe.get(p.productoId);
+    const g = p.presentacionId ? null : gondolaDe.get(p.productoId)?.gondola;
     const ahorro = g != null && p.precioPromedio != null && p.unidades > 0 ? Math.max(0, (g - p.precioPromedio) * p.unidades) : null;
     return { ...p, gondola: g ?? null, ahorro };
   }), [data, gondolaDe]);
   const conAhorro = productos.filter((p) => p.ahorro != null);
   const ahorroTotal = conAhorro.length ? conAhorro.reduce((a, p) => a + p.ahorro, 0) : null;
+
+  /* Los que llevaron el mínimo y se cobraron a góndola: el descuento que el
+   * cliente no tuvo, estimado con los precios de HOY (góndola − X3). */
+  const escaparon = data?.seEscaparon ?? null;
+  const descuentoNoDado = useMemo(() => {
+    let tot = 0;
+    let alguno = false;
+    for (const v of escaparon?.ventas ?? []) {
+      for (const x of v.renglones) {
+        const g = gondolaDe.get(x.productoId);
+        if (g?.gondola != null && g.x3 != null && g.x3 < g.gondola) { tot += (g.gondola - g.x3) * x.cantidad; alguno = true; }
+      }
+    }
+    return alguno ? tot : null;
+  }, [escaparon, gondolaDe]);
+  const pagEscaparon = usePaginado(escaparon?.ventas ?? [], 'x3-escaparon', `${desde}|${hasta}|${sucursalId}`);
 
   const r = data?.resumen;
   const maxDia = Math.max(1, ...(data?.dias ?? []).map((d) => d.total));
@@ -117,6 +133,38 @@ export function VentasX3({ x3 }) {
           {r.tickets === 0 && (
             <div className={`${s.callout} ${s.info}`} style={{ margin: 0 }}>
               No hubo ventas con la <strong>{x3.nombre}</strong> en este período{sucursalId ? ' y sucursal' : ''}.
+            </div>
+          )}
+
+          {escaparon?.tickets > 0 && (
+            <div>
+              <div className={s['section-title']}>Se escapó la X3: llevaron el mínimo y se cobró a góndola</div>
+              <div className={`${s.callout} ${s.warn}`} style={{ margin: '0 0 var(--crm-space-2)' }}>
+                <strong>{num(escaparon.tickets, 0)} ticket(s)</strong> con {num(escaparon.unidades, 0)} unidades de productos de la X3 cobradas a precio de góndola
+                ({money(escaparon.cobrado)} con IVA)
+                {descuentoNoDado != null && <> · el cliente se perdió unos <strong>{money(descuentoNoDado)}</strong> de descuento (con los precios de hoy)</>}.
+                {' '}La caja avisa «Ya lleva 3: aplicá la ESPECIAL X3» pero no la aplica sola: hay que tocar <strong>Aplicar X3</strong>.
+                <div className={s.muted} style={{ fontSize: 12, marginTop: 4 }}>
+                  Es un «posible»: toma los productos como están hoy en la lista{x3.combinaMarca ? ' y suma los sabores de la misma marca' : ''}. Ojo con el cliente que no quiso el descuento o un producto agregado a la lista después.
+                </div>
+              </div>
+              <Table
+                cols={[{ h: 'Fecha' }, { h: 'Comprobante' }, { h: 'Sucursal' }, { h: 'Cobró' }, { h: 'Qué llevó' }, { h: 'Cobrado (góndola)', num: true }, { h: '' }]}
+                pag={pagEscaparon}
+              >
+                {pagEscaparon.visibles.map((v) => (
+                  <tr key={v.id}>
+                    <td>{fmtFechaHora(v.fecha)}</td>
+                    <td><VentaTag tipo={v.tipo} /> {nroComprobante(v)}</td>
+                    <td>{v.sucursal}</td>
+                    <td>{v.usuario}</td>
+                    <td style={{ fontSize: 12.5 }}>{v.renglones.map((x) => `${num(x.cantidad, 0)} × ${x.nombre}`).join(' · ')}</td>
+                    <td className={s.num}>{money(v.renglones.reduce((a, x) => a + x.total, 0))}</td>
+                    <td><Btn small onClick={() => verVenta(v.id)}>Ver</Btn></td>
+                  </tr>
+                ))}
+              </Table>
+              {escaparon.hayMas && <div className={s.hint}>Se muestran los 200 más nuevos; los números de arriba cuentan todos.</div>}
             </div>
           )}
 
