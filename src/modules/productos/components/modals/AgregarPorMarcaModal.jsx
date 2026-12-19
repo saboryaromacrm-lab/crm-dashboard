@@ -63,6 +63,16 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   /* Los que más van a la X3 son los que ya tienen precio Mayorista: por defecto solo esos (se puede sacar). */
   const [soloMayorista, setSoloMayorista] = useState(true);
   const [verAyuda, setVerAyuda] = useState(true);
+  /*
+   * ELEGIR POR PRODUCTO (19/12/2026, Lucas: «quiero la opción de filtrar por productos
+   * que tienen lista mayorista, porque generalmente la X3 va a ser para los mismos
+   * productos que tienen mayorista»): en vez de marcas enteras, la lista de los
+   * productos con precio Mayorista que todavía no están, para tildar de a uno o todos.
+   */
+  const [modo, setModo] = useState('marcas');
+  const porProducto = modo === 'productos';
+  const [qProd, setQProd] = useState('');
+  const [prodSel, setProdSel] = useState(() => new Set());
 
   /* Las listas de la modalidad Mayorista y la fila Mayorista de cada producto (la de mejor orden). */
   const listasMayorista = useMemo(() => new Map(
@@ -146,9 +156,33 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   const esNueva = listaId === 'nueva';
   const mk = Number(String(markup).replace(',', '.'));
   const min = Number(String(minimo).replace(',', '.'));
+  /* Los productos con precio Mayorista que se pueden agregar (los granel nunca entran). */
+  const conMayorista = useMemo(() => store.state.productos
+    .filter((p) => deSaborYAroma(p) && (p.estado || 'activo') !== 'archivado' && p.tipo !== 'granel')
+    .map((p) => ({ p, f: filaMayorista(p) }))
+    .filter(({ p, f }) => f && !(excluirYa && yaEnDestino(p)))
+    .sort((a, b) => String(a.p.marca ?? '').localeCompare(String(b.p.marca ?? '')) || a.p.nombre.localeCompare(b.p.nombre)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [store.state.productos, listasMayorista, listaDestinoId, excluirYa]);
+  const conMayoristaVisibles = useMemo(() => {
+    const ql = norm(qProd.trim());
+    if (!ql) return conMayorista;
+    const palabras = ql.split(/\s+/);
+    return conMayorista.filter(({ p }) => {
+      const texto = norm(`${p.nombre} ${p.marca ?? ''} ${p.codigo ?? ''} ${p.codigoPropio ?? ''} ${p.codigoBarras ?? ''}`);
+      return palabras.every((w) => texto.includes(w));
+    });
+  }, [conMayorista, qProd]);
+  const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${listaDestinoId}`);
+  const productoIds = porProducto
+    ? conMayorista.filter(({ p }) => prodSel.has(p.id)).map(({ p }) => p.id)
+    : marcasSel.flatMap((m) => candidatosDe(m));
+  const elegirProductos = (ids, on) => {
+    invalidar();
+    setProdSel((prev) => { const n = new Set(prev); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
+  };
   const datosOk = (esNueva ? nueva.nombre.trim() && nueva.modalidadId : listaId)
-    && marcasSel.length > 0 && markup !== '' && Number.isFinite(mk) && mk >= 0 && Number.isFinite(min) && min >= (modoX3 ? MINIMO_X3 : 0);
-  const productoIds = marcasSel.flatMap((m) => candidatosDe(m));
+    && productoIds.length > 0 && markup !== '' && Number.isFinite(mk) && mk >= 0 && Number.isFinite(min) && min >= (modoX3 ? MINIMO_X3 : 0);
   const ayudaFiltrada = marcasMayorista.filter((x) => !qMarca.trim() || norm(x.marca).includes(norm(qMarca.trim())));
   const faltanEnSel = ayudaFiltrada.filter((x) => !marcasSel.includes(x.marca) && x.yaEsta < x.con);
   const pagAyuda = usePaginado(ayudaFiltrada, 'ayuda-x3', `${qMarca}|${listaDestinoId}`);
@@ -185,7 +219,7 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   const elegidos = entran.filter((f) => tildados.has(f.productoId));
   const caros = entran.filter((f) => f.noConviene);
   const bajoMay = entran.filter((f) => f.bajoMayorista);
-  const pag = usePaginado(plan ?? [], 'agregar-por-marca', `${marcasSel.join('|')}|${markup}|${pisar}`);
+  const pag = usePaginado(plan ?? [], 'agregar-por-marca', `${modo}|${marcasSel.join('|')}|${prodSel.size}|${markup}|${pisar}`);
   const tildar = (ids, on) => {
     setConfirmando(false);
     setTildados((prev) => { const n = new Set(prev); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
@@ -287,6 +321,57 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
         </div>
       )}
 
+      <div role="group" aria-label="Cómo elegir los productos" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 8px' }}>
+        <span className={s.muted}>Elegir:</span>
+        <Btn small variant={!porProducto ? 'btn-primary' : 'btn-ghost'} aria-pressed={!porProducto} onClick={() => { setModo('marcas'); invalidar(); }}>Por marca</Btn>
+        <Btn small variant={porProducto ? 'btn-primary' : 'btn-ghost'} aria-pressed={porProducto} onClick={() => { setModo('productos'); invalidar(); }}>
+          Productos con lista Mayorista · {num(conMayorista.length, 0)}
+        </Btn>
+      </div>
+
+      {porProducto ? (
+        <>
+          <div className={s['section-title']}>
+            Productos con precio Mayorista{excluirYa ? ' que todavía no están en la lista' : ''} · {num(productoIds.length, 0)} elegido(s)
+          </div>
+          <input
+            id="apm-buscar-producto" type="search" placeholder="Buscar producto, marca o código…"
+            value={qProd} onChange={(e) => setQProd(e.target.value)} style={{ width: '100%', marginBottom: 6 }}
+          />
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 0 6px' }}>
+            <Btn small onClick={() => elegirProductos(conMayoristaVisibles.map(({ p }) => p.id), true)}>
+              Tildar {qProd.trim() ? `los ${num(conMayoristaVisibles.length, 0)} que se ven` : `los ${num(conMayoristaVisibles.length, 0)}`}
+            </Btn>
+            <Btn small onClick={() => elegirProductos(conMayoristaVisibles.map(({ p }) => p.id), false)}>
+              Destildar {qProd.trim() ? 'los que se ven' : 'todos'}
+            </Btn>
+          </div>
+          <Table
+            cols={[{ h: '' }, { h: 'Producto' }, { h: 'Marca' }, { h: 'Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }]}
+            pag={pagProd}
+            empty={qProd.trim() ? 'Ningún producto con Mayorista con ese nombre.' : excluirYa ? 'Todos los productos con precio Mayorista ya están en la lista.' : 'Ningún producto con precio Mayorista.'}
+          >
+            {pagProd.visibles.map(({ p, f }) => {
+              const desde = Number(f.unidadesMinimas) || 0;
+              return (
+                <tr key={p.id}>
+                  <td>
+                    <input type="checkbox" aria-label={`Elegir ${p.nombre}`} checked={prodSel.has(p.id)} onChange={(e) => elegirProductos([p.id], e.target.checked)} />
+                  </td>
+                  <td>{p.nombre}</td>
+                  <td className={s.muted}>{p.marca || '—'}</td>
+                  <td className={s.num}>{f.precioFinalUnitario != null ? money(Number(f.precioFinalUnitario)) : '—'}</td>
+                  <td className={s.num}>{f.modoPrecio !== 'precio' && Number.isFinite(Number(f.markup)) ? `${num(Number(f.markup), 1)}%` : <span className={s.muted}>precio fijo</span>}</td>
+                  <td className={s.num}>
+                    {desde ? `${num(desde, 0)} u.` : reglaMarca.get(norm(p.marca)) ? `${num(reglaMarca.get(norm(p.marca)), 0)} u. de la marca` : 'por bulto o monto'}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        </>
+      ) : (
+      <>
       <div className={s['section-title']} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         Ayuda: marcas con precio Mayorista · {num(marcasMayorista.length, 0)}
         <Btn small onClick={() => setVerAyuda((v) => !v)}>{verAyuda ? 'Ocultar' : 'Ver'}</Btn>
@@ -364,6 +449,8 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
             ))
             : <span className={s.muted}>Ninguna marca con ese nombre{excluirYa ? ' que tenga productos fuera de la lista' : ''}.</span>}
         </div>
+      )}
+      </>
       )}
 
       {!modoX3 && !esNueva && listaId && (
