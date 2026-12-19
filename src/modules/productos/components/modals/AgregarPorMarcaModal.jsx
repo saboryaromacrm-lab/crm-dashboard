@@ -174,6 +174,33 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
     });
   }, [conMayorista, qProd]);
   const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${listaDestinoId}`);
+  /*
+   * EL MARKUP MINORISTA Y EL SUGERIDO (19/12/2026, Lucas: «poneme columna de markup
+   * minorista también y que me aconseje cuál sería el markup promedio entre el
+   * mayorista y minorista»). La Minorista es la fila de la lista base (la góndola).
+   * Como los tres precios salen del mismo costo, el markup del medio da el precio
+   * del medio: la X3 queda a mitad de camino entre la góndola y la Mayorista.
+   */
+  const markupDe = (f) => (f && f.modoPrecio !== 'precio' && Number.isFinite(Number(f.markup)) ? Number(f.markup) : null);
+  const filaBase = (p) => (baseId ? (p.listas ?? []).find((l) => l.listaId === baseId) ?? null : null);
+  const medioDe = ({ p, f }) => {
+    const mn = markupDe(filaBase(p));
+    const my = markupDe(f);
+    return mn != null && my != null ? (mn + my) / 2 : null;
+  };
+  /* El consejo: sobre los tildados; si no hay, sobre los que se ven. */
+  const sugerido = useMemo(() => {
+    const elegidosProd = conMayorista.filter(({ p }) => prodSel.has(p.id));
+    const base = elegidosProd.length ? elegidosProd : conMayoristaVisibles;
+    const medios = base.map(medioDe).filter((v) => v != null);
+    if (!medios.length) return null;
+    const prom = medios.reduce((a, b) => a + b, 0) / medios.length;
+    return {
+      prom, min: Math.min(...medios), max: Math.max(...medios),
+      n: medios.length, sinDatos: base.length - medios.length, sobre: elegidosProd.length ? 'tildados' : 'que se ven',
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conMayorista, conMayoristaVisibles, prodSel, baseId]);
   const productoIds = porProducto
     ? conMayorista.filter(({ p }) => prodSel.has(p.id)).map(({ p }) => p.id)
     : marcasSel.flatMap((m) => candidatosDe(m));
@@ -346,13 +373,30 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
               Destildar {qProd.trim() ? 'los que se ven' : 'todos'}
             </Btn>
           </div>
+          {sugerido && (
+            <div className={cx(s.callout, s.info)} style={{ margin: '0 0 8px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ flex: '1 1 320px' }}>
+                Markup sugerido: <strong>{num(sugerido.prom, 1)}%</strong>, el promedio del punto medio entre la Minorista y la
+                {' '}Mayorista {sugerido.n === 1 ? (sugerido.sobre === 'tildados' ? 'del tildado' : 'del que se ve') : `de los ${num(sugerido.n, 0)} ${sugerido.sobre}`}
+                {sugerido.max - sugerido.min >= 0.05 && <> (van de {num(sugerido.min, 1)}% a {num(sugerido.max, 1)}%)</>}.
+                {' '}Con ese markup el precio queda a mitad de camino entre la góndola y la Mayorista.
+                {sugerido.sinDatos > 0 && <span className={s.muted}> {num(sugerido.sinDatos, 0)} sin cuenta: tienen precio fijo o no tienen Minorista.</span>}
+              </span>
+              <Btn small onClick={() => { setMarkup(String(Math.round(sugerido.prom * 10) / 10)); invalidar(); }}>
+                Usar {num(sugerido.prom, 1)}%
+              </Btn>
+            </div>
+          )}
           <Table
-            cols={[{ h: '' }, { h: 'Producto' }, { h: 'Marca' }, { h: 'Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }]}
+            cols={[{ h: '' }, { h: 'Producto' }, { h: 'Marca' }, { h: 'Minorista', num: true }, { h: 'Markup Minorista', num: true }, { h: 'Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }, { h: 'Del medio', num: true }]}
             pag={pagProd}
             empty={qProd.trim() ? 'Ningún producto con Mayorista con ese nombre.' : excluirYa ? 'Todos los productos con precio Mayorista ya están en la lista.' : 'Ningún producto con precio Mayorista.'}
           >
             {pagProd.visibles.map(({ p, f }) => {
               const desde = Number(f.unidadesMinimas) || 0;
+              const fb = filaBase(p);
+              const mkMin = markupDe(fb);
+              const medio = medioDe({ p, f });
               return (
                 <tr key={p.id}>
                   <td>
@@ -360,11 +404,14 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
                   </td>
                   <td>{p.nombre}</td>
                   <td className={s.muted}>{p.marca || '—'}</td>
+                  <td className={s.num}>{fb?.precioFinalUnitario != null ? money(Number(fb.precioFinalUnitario)) : '—'}</td>
+                  <td className={s.num}>{mkMin != null ? `${num(mkMin, 1)}%` : <span className={s.muted}>{fb ? 'precio fijo' : '—'}</span>}</td>
                   <td className={s.num}>{f.precioFinalUnitario != null ? money(Number(f.precioFinalUnitario)) : '—'}</td>
                   <td className={s.num}>{f.modoPrecio !== 'precio' && Number.isFinite(Number(f.markup)) ? `${num(Number(f.markup), 1)}%` : <span className={s.muted}>precio fijo</span>}</td>
                   <td className={s.num}>
                     {desde ? `${num(desde, 0)} u.` : reglaMarca.get(norm(p.marca)) ? `${num(reglaMarca.get(norm(p.marca)), 0)} u. de la marca` : 'por bulto o monto'}
                   </td>
+                  <td className={s.num}>{medio != null ? <strong>{num(medio, 1)}%</strong> : <span className={s.muted}>—</span>}</td>
                 </tr>
               );
             })}
