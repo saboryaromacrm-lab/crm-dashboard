@@ -219,6 +219,9 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
   const remitos = datos?.remitos ?? [];
   const docsFactura = (datos?.documentos ?? []).filter((d) => d.tipo === 'factura' || d.tipo === 'liquidacion');
   const fleteCobrado = docsFactura.reduce((a, d) => a + (d.flete?.cobrado ? d.flete.coffit : 0), 0);
+  /* Las que hay que revisar (19/12/2026): un flete de su proveedor esperando factura, o un proveedor que suele traer flete.
+   * Las de proveedores que nunca traen flete no son un aviso. */
+  const aRevisar = docsFactura.filter((d) => d.sinFlete && (d.sinFlete.esperando.length || d.sinFlete.habituales > 0));
   const sinFlete = docsFactura.filter((d) => d.sinFlete);
   return (
     <>
@@ -226,7 +229,9 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
         <Stat label="Comprado para Coffit (a su cuenta, precio final)" value={money(datos?.total ?? 0)} accent="accent-amber" />
         <Stat
           label="Flete de lo suyo (a su cuenta)" value={money(fleteCobrado)}
-          nota={sinFlete.length ? `${num(sinFlete.length, 0)} factura(s) sin flete cargado` : 'todas con su flete'}
+          nota={aRevisar.length
+            ? `⚠ ${num(aRevisar.length, 0)} factura(s) para revisar: su proveedor suele traer flete y no está atado`
+            : sinFlete.length ? 'ninguna espera flete' : 'todas con su flete'}
         />
         <Stat label="Facturas" value={num(datos?.facturas ?? 0, 0)} />
         <Stat label="Artículos distintos" value={num(datos?.articulos?.length ?? 0, 0)} />
