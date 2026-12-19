@@ -107,8 +107,13 @@ export function CoffitCuenta({ desde, hasta, setDesde, setHasta }) {
     : lineasPantalla.findIndex((l) => new Date(l.fecha).getTime() < diaConciliado);
 
   const abrirRenglon = (l) => {
-    /* El flete abre la factura de Coffit a la que se le cobró (su `ref`). */
-    if (l.tipo === 'compra' || l.tipo === 'flete') openModal('comprobanteDetalle', { id: l.ref });
+    /* El flete abre la factura de Coffit a la que se le cobró (su `ref`). Desde Almacén la
+     * factura no está en memoria (solo se cargan en Compras): primero se trae (19/12/2026). */
+    if (l.tipo === 'compra' || l.tipo === 'flete') {
+      store.asegurarComprobante(l.ref)
+        .then(() => openModal('comprobanteDetalle', { id: l.ref }))
+        .catch((e) => toast(e?.data?.message || 'No se pudo traer la factura.', 'err'));
+    }
     else if (['envio', 'dif_envio', 'entrada', 'dif_entrada'].includes(l.tipo)) openModal('envioCafeteriaDetalle', { id: l.ref });
   };
   const anular = (l) => openModal('motivoCoffit', {

@@ -164,7 +164,11 @@ const flecha = (abierto) => (
  * COMPRAS DE MERCADERÍA
  * ==================================================================== */
 export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
-  const { store, openModal } = useProductos();
+  const { store, openModal, toast } = useProductos();
+  /* Desde Almacén las facturas no están en memoria (solo se cargan en Compras): primero se trae (19/12/2026). */
+  const verComprobante = (id) => store.asegurarComprobante(id)
+    .then(() => openModal('comprobanteDetalle', { id }))
+    .catch((e) => toast(e?.data?.message || 'No se pudo traer la factura.', 'err'));
   const { datos, cargando } = useDelPeriodo(store.comprasCafeteria, desde, hasta, 'No se pudieron leer las compras de Coffit.');
   const [vista, setVista] = useState('factura');
   const [q, setQ] = useState('');
@@ -352,7 +356,7 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                     </table>
                     <DetalleFlete d={d} />
                     <div style={{ marginTop: 6 }}>
-                      <Btn small onClick={() => openModal('comprobanteDetalle', { id: d.id })}>Ver el comprobante entero</Btn>
+                      <Btn small onClick={() => verComprobante(d.id)}>Ver el comprobante entero</Btn>
                     </div>
                   </td>
                 </tr>
@@ -390,7 +394,7 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
           </div>
           <Table cols={[{ h: 'Fecha' }, { h: 'Remito' }, { h: 'Proveedor' }, { h: 'Renglones de Coffit', num: true }, { h: 'A precio del remito', num: true }]}>
             {remitos.map((d) => (
-              <tr key={d.id} className={s.clickable} onClick={() => openModal('comprobanteDetalle', { id: d.id })}>
+              <tr key={d.id} className={s.clickable} onClick={() => verComprobante(d.id)}>
                 <td>{fmtFecha(d.fecha)}</td>
                 <td className={s.mono}>{nroDoc(d)}</td>
                 <td>{d.proveedor}</td>
