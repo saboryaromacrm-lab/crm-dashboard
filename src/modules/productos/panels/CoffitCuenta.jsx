@@ -21,6 +21,7 @@ import { textoSaldo } from '../domain/cuentaCoffit.js';
 /** Cómo se llama cada renglón para el que lo lee. */
 const CONCEPTO = {
   compra: 'Compra para Coffit',
+  flete: 'Flete de su compra',
   envio: 'Envío a Coffit',
   dif_envio: 'Faltante al recibir (envío)',
   entrada: 'Mandado por Coffit',
@@ -49,7 +50,7 @@ const inicioDelDia = (v) => { const d = new Date(v); return new Date(d.getFullYe
 const MANUALES = new Set(['pago', 'compensacion', 'ajuste', 'saldo_inicial', 'marca_exclusivo']);
 const FILTROS = [
   { id: '', label: 'Todo' },
-  { id: 'compras', label: 'Compras', tipos: ['compra'] },
+  { id: 'compras', label: 'Compras', tipos: ['compra', 'flete'] },
   { id: 'envios', label: 'Envíos', tipos: ['envio', 'dif_envio'] },
   { id: 'entradas', label: 'Lo que mandó Coffit', tipos: ['entrada', 'dif_entrada'] },
   { id: 'gastos', label: 'Gastos', tipos: ['gasto'] },
@@ -106,7 +107,8 @@ export function CoffitCuenta({ desde, hasta, setDesde, setHasta }) {
     : lineasPantalla.findIndex((l) => new Date(l.fecha).getTime() < diaConciliado);
 
   const abrirRenglon = (l) => {
-    if (l.tipo === 'compra') openModal('comprobanteDetalle', { id: l.ref });
+    /* El flete abre la factura de Coffit a la que se le cobró (su `ref`). */
+    if (l.tipo === 'compra' || l.tipo === 'flete') openModal('comprobanteDetalle', { id: l.ref });
     else if (['envio', 'dif_envio', 'entrada', 'dif_entrada'].includes(l.tipo)) openModal('envioCafeteriaDetalle', { id: l.ref });
   };
   const anular = (l) => openModal('motivoCoffit', {
@@ -209,11 +211,11 @@ export function CoffitCuenta({ desde, hasta, setDesde, setHasta }) {
         empty={cargando ? 'Cargando…' : 'Sin movimientos en el período.'}
         pag={pag}
       >
-        {pag.visibles.map((l) => {
-          const clic = ['compra', 'envio', 'dif_envio', 'entrada', 'dif_entrada'].includes(l.tipo);
+        {pag.visibles.map((l, n) => {
+          const clic = ['compra', 'flete', 'envio', 'dif_envio', 'entrada', 'dif_entrada'].includes(l.tipo);
           const raya = primeroConciliado >= 0 && lineasPantalla[primeroConciliado] === l;
           return (
-            <Fragment key={`${l.tipo}-${l.ref}`}>
+            <Fragment key={`${l.tipo}-${l.ref}-${n}`}>
             {raya && (
               <tr>
                 <td colSpan={8} style={{ borderTop: '2px solid var(--crm-color-success)', color: 'var(--crm-color-success)', fontWeight: 600, fontSize: 12.5, padding: '6px 10px' }}>
@@ -242,7 +244,9 @@ export function CoffitCuenta({ desde, hasta, setDesde, setHasta }) {
 
       <div className={s.hint}>
         <strong>Debe Coffit</strong> suma a lo que Coffit le debe a Sabor y Aroma; <strong>A favor de Coffit</strong>
-        {' '}lo resta. Una factura que <strong>pagó Coffit</strong> directo al proveedor (Proveedores, «Lo pagó Coffit») entra a su
+        {' '}lo resta. <strong>El flete</strong> de una compra suya entra solo cuando el flete queda atado a la factura del
+        proveedor: le toca la parte de lo suyo en esa entrega (por lo que vale), desde las facturas del 17/11/2026.
+        {' '}Una factura que <strong>pagó Coffit</strong> directo al proveedor (Proveedores, «Lo pagó Coffit») entra a su
         favor por lo que pagó, así no se le cobra. <strong>Coffit paga precio final</strong> (con IVA y percepciones). Entran solos: la parte de
         Coffit de cada factura de compra (el total del papel de su parte), lo que se le manda desde el stock al
         <strong> precio final de la última factura</strong> (sin lo que ya había pagado), lo que ella manda a las

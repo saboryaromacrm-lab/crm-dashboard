@@ -17,7 +17,7 @@ import { cx } from '@shared/utils/classNames.js';
 import { httpClient } from '@core/services/httpClient.js';
 import { useProductos } from '../context/ProductosContext.jsx';
 import { useResource } from '@modules/gastos/hooks/useResource.js';
-import { money, fmtFecha } from '../domain/format.js';
+import { money, num, fmtFecha } from '../domain/format.js';
 import { kgPorUnidadDe } from '../domain/alPeso.js';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
 import { Table, Btn, s } from '../components/ui.jsx';
@@ -166,6 +166,7 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
           <>
             <div className={cx(s.callout)} style={{ margin: 0 }}>
               Última compra: <strong>{money(inicial.costoBase)}</strong> {granel ? 'por kg' : 'por unidad del producto'}
+              {inicial.fletePct ? <> (con el {num(inicial.fletePct, 2)}% de flete; sin flete {money(inicial.costoSinFlete)})</> : null}
               {inicial.ultimaCantidad ? <> ({Number(inicial.ultimaCantidad).toLocaleString('es-AR')} u{inicial.ultimoPorBulto ? `, en bultos de ${inicial.ultimoPorBulto}` : ''})</> : null}.
               {' '}A CoffitCost va: <strong>{va != null ? `${money(va)} por ${ETIQUETA_COSTO[unidadValida] ?? unidadValida}` : '— (falta lo que trae el envase)'}</strong>.
               {pesoFactura > 0 && (
@@ -409,7 +410,7 @@ export function CoffitIngredientes() {
       <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
         El costo de cada ingrediente <strong>tal cual se lo cobran a Sabor y Aroma</strong>: el último comprobante con precio
         real — factura <strong>con IVA</strong>, remito <strong>sin IVA</strong>, con sus descuentos — convertido a la unidad que
-        elijas. Se actualiza solo con cada factura. Un precio «a confirmar» (como las hormas a $0,10) no cuenta: sigue el anterior.
+        elijas, <strong>más el flete</strong> de esa entrega (el mismo % que pagó la compra). Se actualiza solo con cada factura. Un precio «a confirmar» (como las hormas a $0,10) no cuenta: sigue el anterior.
       </div>
       <EstadoCoffitcost version={version} toast={toast} onEnviado={() => setVersion((v) => v + 1)} />
       <RechazadosCoffitcost
@@ -441,7 +442,7 @@ export function CoffitIngredientes() {
       )}
       {error && <div className={cx(s.callout, s.warn)}>No se pudieron cargar los ingredientes: {error}</div>}
       <Table
-        cols={[{ h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo convertido', num: true }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
+        cols={[{ h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo real (va a CoffitCost)', num: true }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
         empty={loading ? 'Cargando…' : 'Todavía no hay ingredientes: «+ Agregar ingrediente» para el primero.'}
       >
         {filas.map((f) => (
@@ -457,14 +458,27 @@ export function CoffitIngredientes() {
               {f.costoBase == null ? <span className={s.muted}>—</span> : (
                 <>
                   {money(f.costoBase)}<span className={s.muted}>{f.tipo === 'granel' ? ' /kg' : ' /u.'}</span>
-                  <div className={s.hint} style={{ margin: 0 }}>{f.conIva ? 'con IVA' : 'sin IVA'}</div>
+                  <div className={s.hint} style={{ margin: 0 }}>{f.conIva ? 'con IVA' : 'sin IVA'}{f.fletePct ? ' y flete' : ''}</div>
                 </>
               )}
             </td>
             <td className={s.num}>
               {f.costoConvertido == null
                 ? <span className={s.muted}>{f.costoBase == null ? 'sin costo' : '—'}</span>
-                : <><strong style={{ fontSize: 16 }}>{money(f.costoConvertido)}</strong><span className={s.muted}> /{ETIQUETA_COSTO[f.unidadCosto]}</span></>}
+                : (
+                  <>
+                    <strong style={{ fontSize: 16 }}>{money(f.costoConvertido)}</strong><span className={s.muted}> /{ETIQUETA_COSTO[f.unidadCosto]}</span>
+                    {/* EL FLETE (18/12/2026): el costo del papel, el % de flete de esa entrega y el real. */}
+                    <div className={s.hint} style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                      {f.fletePct
+                        ? <>{money(f.convertidoSinFlete)} + flete {num(f.fletePct, 2)}%</>
+                        : f.comprobante?.tipo === 'liquidacion' || f.comprobante?.tipo === 'factura' || f.comprobante?.tipo === 'remito'
+                          /* Informativo (gris): si falta cargarlo lo avisa Compras de mercadería, que sabe si ese proveedor suele traer flete. */
+                          ? <span title="Esa entrega no tiene un flete atado. Si vino con flete, se ve en Compras de mercadería.">sin flete</span>
+                          : null}
+                    </div>
+                  </>
+                )}
             </td>
             <td>
               {f.comprobante

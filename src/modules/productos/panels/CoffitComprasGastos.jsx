@@ -104,6 +104,58 @@ function useAbiertos() {
   return [abiertos, alternar];
 }
 
+/*
+ * EL FLETE DE CADA COMPRA (18/12/2026, pedido de Lucas: «el flete es parte del costo de
+ * la mercadería a Coffit… y que si no tiene flete cargado avise, así sé si falta cargarlo»).
+ */
+const fechaCorta = (v) => { const d = new Date(v); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
+function FleteDelDoc({ d }) {
+  if (d.flete) {
+    return (
+      <span style={{ whiteSpace: 'nowrap' }}>
+        <strong>{num(d.flete.pct ?? 0, 2)}%</strong> <span className={s.mono}>{money(d.flete.coffit)}</span>
+        {!d.flete.cobrado && <div className={s.muted} style={{ fontSize: 11.5 }}>{d.tipo === 'remito' ? 'entra con la factura' : 'no se le cobra (antes del 17/11)'}</div>}
+      </span>
+    );
+  }
+  if (!d.sinFlete) return <span className={s.muted}>—</span>;
+  const esp = d.sinFlete.esperando;
+  if (esp.length) {
+    return (
+      <span style={{ color: 'var(--crm-color-warning)', fontWeight: 600, fontSize: 12.5 }} title={esp.map((x) => `${x.transporte} ${fechaCorta(x.fecha)} ${money(x.monto)}${x.referencia ? ` (dice ${x.referencia})` : ''}`).join('\n')}>
+        ⚠ Hay {esp.length === 1 ? `un flete de ${esp[0].transporte} del ${fechaCorta(esp[0].fecha)}` : `${esp.length} fletes`} sin atar
+      </span>
+    );
+  }
+  return d.sinFlete.habituales > 0
+    ? <span style={{ color: 'var(--crm-color-warning)', fontWeight: 600, fontSize: 12.5 }}>⚠ Sin flete cargado</span>
+    : <span className={s.muted} style={{ fontSize: 12.5 }}>Sin flete cargado</span>;
+}
+
+function DetalleFlete({ d }) {
+  if (d.flete) {
+    return (
+      <div className={s.hint} style={{ margin: '8px 0 0' }}>
+        <strong>Flete de la entrega: {money(d.flete.entrega)}</strong> ({num(d.flete.pct ?? 0, 2)}% de lo que vale con IVA)
+        {' — '}{d.flete.transportes.map((x) => `${x.transporte}${x.numero ? ` ${x.letra ?? ''} ${x.numero}`.replace(/\s+/g, ' ') : ''} del ${fechaCorta(x.fecha)} (${money(x.monto)})`).join(' + ')}.
+        {' '}A Coffit le toca <strong>{money(d.flete.coffit)}</strong>: el mismo % sobre lo suyo
+        {d.flete.cobrado ? ', y entra solo a su cuenta.' : d.tipo === 'remito' ? '; entra a su cuenta con la factura.' : '. No se le cobra: es de antes del 17/11 (quedó en el ajuste a cero).'}
+      </div>
+    );
+  }
+  if (!d.sinFlete) return null;
+  const esp = d.sinFlete.esperando;
+  return (
+    <div className={s.hint} style={{ margin: '8px 0 0', color: esp.length || d.sinFlete.habituales ? 'var(--crm-color-warning)' : undefined }}>
+      {esp.length
+        ? <>Hay {esp.length === 1 ? 'un flete' : `${esp.length} fletes`} de este proveedor esperando su factura: {esp.map((x) => `${x.transporte} del ${fechaCorta(x.fecha)} por ${money(x.monto)}${x.referencia ? ` (dice «${x.referencia}»)` : ''}`).join('; ')}. Si trajo esta, abrí ese flete en Gastos y elegí esta factura en su renglón: el costo se actualiza solo.</>
+        : d.sinFlete.habituales > 0
+          ? <>Esta compra no tiene flete cargado y el proveedor suele venir con flete ({num(d.sinFlete.habituales, 0)} en los últimos 6 meses). Si vino con transporte, falta cargar su factura en Gastos.</>
+          : <>Esta compra no tiene flete cargado. Si vino con transporte, falta cargar su factura en Gastos; si la trajo el proveedor, está bien así.</>}
+    </div>
+  );
+}
+
 const flecha = (abierto) => (
   <span aria-hidden="true" style={{ display: 'inline-block', width: 12, transition: 'transform .15s', transform: abierto ? 'rotate(90deg)' : 'none' }}>▸</span>
 );
@@ -165,10 +217,17 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
   };
 
   const remitos = datos?.remitos ?? [];
+  const docsFactura = (datos?.documentos ?? []).filter((d) => d.tipo === 'factura' || d.tipo === 'liquidacion');
+  const fleteCobrado = docsFactura.reduce((a, d) => a + (d.flete?.cobrado ? d.flete.coffit : 0), 0);
+  const sinFlete = docsFactura.filter((d) => d.sinFlete);
   return (
     <>
       <div className={s.stats}>
         <Stat label="Comprado para Coffit (a su cuenta, precio final)" value={money(datos?.total ?? 0)} accent="accent-amber" />
+        <Stat
+          label="Flete de lo suyo (a su cuenta)" value={money(fleteCobrado)}
+          nota={sinFlete.length ? `${num(sinFlete.length, 0)} factura(s) sin flete cargado` : 'todas con su flete'}
+        />
         <Stat label="Facturas" value={num(datos?.facturas ?? 0, 0)} />
         <Stat label="Artículos distintos" value={num(datos?.articulos?.length ?? 0, 0)} />
         <Stat label="Remitos sin factura" value={num(remitos.length, 0)} />
@@ -204,7 +263,7 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
         <Table
           cols={[
             { h: 'Pago' }, { h: 'Fecha' }, { h: 'Comprobante' }, { h: 'Proveedor' }, { h: 'Sucursal' },
-            { h: 'Qué es de Coffit' }, { h: 'Sin IVA', num: true }, { h: 'A su cuenta (precio final)', num: true },
+            { h: 'Qué es de Coffit' }, { h: 'Flete' }, { h: 'Sin IVA', num: true }, { h: 'A su cuenta (precio final)', num: true },
           ]}
           empty={cargando ? 'Cargando…' : 'Ninguna compra para Coffit en el período.'}
           pag={pagDocs}
@@ -237,12 +296,13 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                     ? <span className={s.badge}>Toda la factura</span>
                     : <span className={s.muted}>{d.items.length} renglón{d.items.length === 1 ? '' : 'es'} de {money(Math.abs(d.subtotalNeto))}</span>}
                 </td>
+                <td><FleteDelDoc d={d} /></td>
                 <td className={cx(s.num, s.mono, s.muted)}>{money(d.neto)}</td>
                 <td className={cx(s.num, s.mono)} style={{ fontWeight: 700 }}>{money(d.cuenta)}</td>
               </tr>,
               abierto && (
                 <tr key={`${d.id}-det`}>
-                  <td colSpan={8} style={{ background: 'var(--crm-color-surface-2, rgba(0,0,0,.03))' }}>
+                  <td colSpan={9} style={{ background: 'var(--crm-color-surface-2, rgba(0,0,0,.03))' }}>
                     <table style={{ width: '100%', fontSize: 13 }}>
                       <thead>
                         <tr>
@@ -252,7 +312,9 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                           <th style={{ textAlign: 'right' }}>Desc.</th>
                           <th style={{ textAlign: 'right' }}>IVA</th>
                           <th style={{ textAlign: 'right' }}>A su cuenta</th>
-                          <th style={{ textAlign: 'right' }} title="Lo de su cuenta (precio final) dividido por las unidades y por los kilos o litros">Le queda</th>
+                          <th style={{ textAlign: 'right' }} title="Lo que le toca de flete al renglón y cuánto es sobre lo de su cuenta">Flete</th>
+                          <th style={{ textAlign: 'right' }} title="A su cuenta + el flete">Costo real</th>
+                          <th style={{ textAlign: 'right' }} title="El costo real dividido por las unidades y por los kilos o litros">Le queda</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -263,10 +325,14 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                             <td className={cx(s.num, s.mono)}>{money(it.costoUnitario)}</td>
                             <td className={cx(s.num, s.mono)}>{it.descuento ? `${num(it.descuento, 1)}%` : '—'}</td>
                             <td className={cx(s.num, s.mono)}>{it.iva ? `${num(it.iva, 1)}%` : 'sin IVA'}</td>
-                            <td className={cx(s.num, s.mono)} style={{ fontWeight: 600 }}>{money(it.aCuenta)}</td>
+                            <td className={cx(s.num, s.mono)}>{money(it.aCuenta)}</td>
+                            <td className={cx(s.num, s.mono)} style={{ whiteSpace: 'nowrap' }}>
+                              {it.flete ? <>{money(it.flete)}<div className={s.muted} style={{ fontSize: 11.5 }}>+{num(it.aCuenta ? (it.flete / it.aCuenta) * 100 : 0, 2)}%</div></> : <span className={s.muted}>—</span>}
+                            </td>
+                            <td className={cx(s.num, s.mono)} style={{ fontWeight: 600 }}>{money(it.aCuenta + (it.flete || 0))}</td>
                             <td className={cx(s.num, s.mono)} style={{ whiteSpace: 'nowrap' }}>
                               {(() => {
-                                const m = precioPorMedida({ importe: it.aCuenta, cantidad: it.cantidad, unidad: it.unidad, kg: it.kg, nombre: it.nombre });
+                                const m = precioPorMedida({ importe: it.aCuenta + (it.flete || 0), cantidad: it.cantidad, unidad: it.unidad, kg: it.kg, nombre: it.nombre });
                                 const partes = [
                                   m.porU != null && <div key="u">{money(m.porU)}<span className={s.muted}> /{it.unidad === 'paq.' ? 'paq.' : 'u.'}</span></div>,
                                   m.porKg != null && <div key="kg" style={{ fontWeight: 700 }}>{money(m.porKg)}<span className={s.muted}> /kg</span></div>,
@@ -279,6 +345,7 @@ export function CoffitCompras({ desde, hasta, setDesde, setHasta }) {
                         ))}
                       </tbody>
                     </table>
+                    <DetalleFlete d={d} />
                     <div style={{ marginTop: 6 }}>
                       <Btn small onClick={() => openModal('comprobanteDetalle', { id: d.id })}>Ver el comprobante entero</Btn>
                     </div>
