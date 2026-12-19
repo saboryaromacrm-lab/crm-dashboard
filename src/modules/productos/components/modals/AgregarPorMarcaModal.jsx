@@ -36,7 +36,7 @@ const ESTADO = {
  * ESPECIAL X3 (o se crea al grabar) y no se ofrece pisar lo que ya está: eso se
  * cambia desde la pantalla de la X3.
  */
-export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = false }) {
+export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = false, marcasIniciales = [] }) {
   const { store, closeModal, toast } = useProductos();
   const catalogo = store.state.listasCatalogo ?? { listas: [], modalidades: [] };
   const baseId = Number(store.state.configVentas?.listaBaseId) || null;
@@ -48,7 +48,8 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   const x3 = buscarListaX3(activas);
   const [listaId, setListaId] = useState(listaInicial ? String(listaInicial) : x3 ? String(x3.id) : 'nueva');
   const [nueva, setNueva] = useState({ nombre: NOMBRE_X3, modalidadId: minorista ? String(minorista.id) : '' });
-  const [marcasSel, setMarcasSel] = useState([]);
+  /* Desde «Marcas y la X3» del panel llega la marca ya elegida. */
+  const [marcasSel, setMarcasSel] = useState(() => [...new Set(marcasIniciales)]);
   const [qMarca, setQMarca] = useState('');
   const [markup, setMarkup] = useState('');
   const [minimo, setMinimo] = useState('3');

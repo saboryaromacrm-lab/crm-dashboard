@@ -82,3 +82,36 @@ export function filasX3(productos = [], { x3Id, baseId, filaMayorista }) {
 /** Lo que dice el cartel: el texto guardado para el cartel si lo hay (vacío = no imprimir), si no el del producto. */
 export const textoCartelMarca = (f) => (f.etiquetaMarca == null ? f.marca : f.etiquetaMarca);
 export const textoCartelNombre = (f) => (f.etiquetaNombre == null ? f.nombre : f.etiquetaNombre);
+
+/**
+ * LAS MARCAS CONTRA LA X3 (19/12/2026, Lucas: «quiero una parte donde me diga
+ * las marcas que tienen ya lista X3 y las que no, así puedo guiarme mejor»).
+ * Por marca, de sus productos vendibles (no archivados, no granel, de Sabor y
+ * Aroma): cuántos tienen precio Mayorista, cuántos de esos ya están en la X3 y
+ * cuántos faltan. El estado:
+ *  · 'completa': todos los que tienen Mayorista ya están en la X3;
+ *  · 'parcial': algunos sí y otros no;
+ *  · 'sin': tiene productos con Mayorista y ninguno en la X3;
+ *  · 'soloX3': está en la X3 pero ningún producto suyo tiene Mayorista.
+ * `vendible(p)`: el filtro de quién cuenta (por defecto, todos los no archivados).
+ */
+export function marcasX3(productos = [], { x3Id, filaMayorista, vendible = () => true }) {
+  const m = new Map();
+  for (const p of productos) {
+    if (!p?.marca || (p.estado || 'activo') === 'archivado' || p.tipo === 'granel' || !vendible(p)) continue;
+    const conMay = !!(filaMayorista && filaMayorista(p));
+    const enX3 = !!x3Id && (p.listas ?? []).some((l) => l.listaId === x3Id);
+    if (!conMay && !enX3) continue;
+    if (!m.has(p.marca)) m.set(p.marca, { marca: p.marca, conMayorista: 0, enX3: 0, mayoristaEnX3: 0, faltanIds: [] });
+    const r = m.get(p.marca);
+    if (conMay) r.conMayorista += 1;
+    if (enX3) r.enX3 += 1;
+    if (conMay && enX3) r.mayoristaEnX3 += 1;
+    if (conMay && !enX3) r.faltanIds.push(p.id);
+  }
+  return [...m.values()].map((r) => {
+    const faltan = r.faltanIds.length;
+    const estado = !r.conMayorista ? 'soloX3' : !faltan ? 'completa' : r.enX3 ? 'parcial' : 'sin';
+    return { ...r, faltan, estado, avance: r.conMayorista ? r.mayoristaEnX3 / r.conMayorista : null };
+  }).sort((a, b) => b.faltan - a.faltan || b.conMayorista - a.conMayorista || a.marca.localeCompare(b.marca, 'es'));
+}

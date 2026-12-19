@@ -26,9 +26,10 @@ import {
 import { useProductos } from '../context/ProductosContext.jsx';
 import { money, num } from '../domain/format.js';
 import {
-  MINIMO_X3, NOMBRE_X3, buscarListaX3, crearFilaMayorista, filasX3, norm, textoCartelMarca, textoCartelNombre,
+  MINIMO_X3, NOMBRE_X3, buscarListaX3, crearFilaMayorista, filasX3, marcasX3, norm, textoCartelMarca, textoCartelNombre,
 } from '../domain/especialX3.js';
-import { Table, PanelHead, Btn, Stat, usePaginado, s } from '../components/ui.jsx';
+import { deSaborYAroma } from '../domain/exclusivoCoffit.js';
+import { Table, PanelHead, Btn, Stat, Pill, usePaginado, s } from '../components/ui.jsx';
 import { imprimirHtml } from '@core/services/imprimir.js';
 import { POR_HOJA, datosEtiqueta, htmlHojasX3 } from '../domain/etiquetasX3A4.js';
 
@@ -96,7 +97,12 @@ export function EspecialX3Panel() {
     };
   }, [vigentes]);
 
-  const agregar = () => openModal('agregarPorMarca', { modoX3: true });
+  const agregar = (marcasIniciales = []) => openModal('agregarPorMarca', { modoX3: true, marcasIniciales });
+  /* «Ver en la tabla» desde el cuadro de marcas: filtra la tabla por esa marca y baja hasta ella. */
+  const verMarca = (m) => {
+    setQ(''); setSoloAvisos(false); setMarca(m);
+    setTimeout(() => document.getElementById('x3-buscar')?.scrollIntoView({ block: 'start' }), 0);
+  };
   const [cambiandoComb, setCambiandoComb] = useState(false);
   /** Combinar sabores (0260): el mínimo se cuenta por marca + mismo precio X3. */
   const cambiarCombina = async (on) => {
@@ -125,7 +131,7 @@ export function EspecialX3Panel() {
             : <> La crea un administrador.</>}
           {isAdmin && (
             <div style={{ marginTop: 10 }}>
-              <Btn variant="btn-primary" small onClick={agregar}>Crear la {NOMBRE_X3} y agregar productos</Btn>
+              <Btn variant="btn-primary" small onClick={() => agregar()}>Crear la {NOMBRE_X3} y agregar productos</Btn>
             </div>
           )}
         </div>
@@ -140,7 +146,7 @@ export function EspecialX3Panel() {
         desc={`El precio por llevar varias unidades de un mismo producto. En la caja aparece el aviso cuando el ticket llega al mínimo; si también llega a la Mayorista, gana la Mayorista.${x3.modalidad ? ` Modalidad ${x3.modalidad}.` : ''}`}
         actions={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isAdmin && <Btn variant="btn-primary" small onClick={agregar}>+ Agregar productos</Btn>}
+            {isAdmin && <Btn variant="btn-primary" small onClick={() => agregar()}>+ Agregar productos</Btn>}
             <Btn small onClick={irAListas}>Todas las listas</Btn>
           </div>
         )}
@@ -170,6 +176,8 @@ export function EspecialX3Panel() {
           nota={totales.avisos ? 'Tocá «Solo con aviso» para verlos' : 'Todo en orden'}
         />
       </div>
+
+      <MarcasX3 x3Id={x3.id} filaMayorista={filaMayorista} isAdmin={isAdmin} onVer={verMarca} onAgregar={(m) => agregar([m])} />
 
       <div className={s.toolbar} style={{ margin: 0, flexWrap: 'wrap' }}>
         <input id="x3-buscar" type="search" placeholder="Buscar producto o marca…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -241,6 +249,148 @@ export function EspecialX3Panel() {
 
       <EtiquetasA4X3 filas={sel.size ? elegidas : filas} deSeleccion={sel.size > 0} toast={toast} />
       <CartelesX3 filas={sel.size ? elegidas : filas} deSeleccion={sel.size > 0} toast={toast} />
+    </div>
+  );
+}
+
+const ESTADOS_MARCA = {
+  sin: { label: 'Sin X3', pill: 'st-defectuoso' },
+  parcial: { label: 'A medias', pill: 'st-comprometido' },
+  completa: { label: 'Completa', pill: 'st-disponible' },
+  soloX3: { label: 'En la X3 sin Mayorista', pill: 'st-retenido' },
+};
+const CLAVE_VER_MARCAS = 'crm.x3.verMarcas';
+
+/**
+ * MARCAS Y LA X3 (19/12/2026, Lucas: «quiero una parte donde me diga las marcas
+ * que tienen ya lista X3 y las que no, así puedo guiarme mejor, quiero ver bien
+ * claro todo»). Cada marca con precio Mayorista: cuántos productos tiene con
+ * Mayorista, cuántos ya están en la X3 y cuántos faltan; primero las que más
+ * faltan. Desde cada fila se ven sus productos en la tabla o se agregan los que faltan.
+ */
+function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
+  const { store } = useProductos();
+  const [abierto, setAbierto] = useState(() => { try { return localStorage.getItem(CLAVE_VER_MARCAS) !== '0'; } catch { return true; } });
+  const [filtro, setFiltro] = useState('');
+  const [qm, setQm] = useState('');
+  const todas = useMemo(
+    () => marcasX3(store.state.productos, { x3Id, filaMayorista, vendible: deSaborYAroma }),
+    [store.state.productos, x3Id, filaMayorista],
+  );
+  const cuenta = useMemo(() => {
+    const c = { sin: 0, parcial: 0, completa: 0, soloX3: 0, faltan: 0, conMayorista: 0, mayoristaEnX3: 0 };
+    for (const m of todas) {
+      c[m.estado] += 1; c.faltan += m.faltan; c.conMayorista += m.conMayorista; c.mayoristaEnX3 += m.mayoristaEnX3;
+    }
+    return c;
+  }, [todas]);
+  const filas = useMemo(() => {
+    const ql = norm(qm);
+    return todas.filter((m) => (!filtro || m.estado === filtro) && (!ql || norm(m.marca).includes(ql)));
+  }, [todas, filtro, qm]);
+  const pag = usePaginado(filas, 'x3-marcas', `${filtro}|${qm}`);
+  const cambiarAbierto = () => {
+    const v = !abierto; setAbierto(v);
+    try { localStorage.setItem(CLAVE_VER_MARCAS, v ? '1' : '0'); } catch { /* privado */ }
+  };
+  const conMay = cuenta.sin + cuenta.parcial + cuenta.completa;
+  const pctProductos = cuenta.conMayorista ? (cuenta.mayoristaEnX3 / cuenta.conMayorista) * 100 : 0;
+  const chip = (clave, label, n) => (
+    <Btn key={clave || 'todas'} small variant={filtro === clave ? 'btn-primary' : undefined} onClick={() => setFiltro(clave)}>
+      {label} · {num(n, 0)}
+    </Btn>
+  );
+
+  return (
+    <div className={cx(s.card, s.cardPad)} style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <h3 className={s['card-title']} style={{ margin: 0 }}>Marcas y la X3</h3>
+        <span className={s.muted}>
+          De {num(conMay, 0)} marca(s) con precio Mayorista: <strong style={{ color: 'var(--crm-color-success)' }}>{num(cuenta.completa, 0)} completa(s)</strong>,
+          {' '}<strong style={{ color: 'var(--crm-color-warning)' }}>{num(cuenta.parcial, 0)} a medias</strong> y
+          {' '}<strong style={{ color: 'var(--crm-color-danger)' }}>{num(cuenta.sin, 0)} sin X3</strong>
+        </span>
+        <span style={{ flex: 1 }} />
+        <Btn small onClick={cambiarAbierto}>{abierto ? 'Ocultar' : 'Ver las marcas'}</Btn>
+      </div>
+
+      {abierto && (
+        <>
+          <div style={{ display: 'grid', gap: 4 }}>
+            <div style={{ fontSize: 13 }}>
+              Productos con Mayorista que ya están en la X3: <strong>{num(cuenta.mayoristaEnX3, 0)} de {num(cuenta.conMayorista, 0)}</strong>
+              {' '}({num(pctProductos, 0)}%) · faltan <strong>{num(cuenta.faltan, 0)}</strong>
+            </div>
+            <Barra valor={pctProductos / 100} alto={10} />
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {chip('', 'Todas', todas.length)}
+            {chip('sin', 'Sin X3', cuenta.sin)}
+            {chip('parcial', 'A medias', cuenta.parcial)}
+            {chip('completa', 'Completas', cuenta.completa)}
+            {cuenta.soloX3 > 0 && chip('soloX3', 'En la X3 sin Mayorista', cuenta.soloX3)}
+            <span style={{ flex: 1 }} />
+            <input id="x3-marcas-buscar" type="search" placeholder="Buscar marca…" value={qm} onChange={(e) => setQm(e.target.value)} style={{ maxWidth: 220 }} />
+          </div>
+
+          <Table
+            cols={[
+              { h: 'Marca' }, { h: 'Estado' }, { h: 'Con Mayorista', num: true }, { h: 'Ya en la X3', num: true },
+              { h: 'Faltan', num: true }, { h: 'Avance' }, { h: '' },
+            ]}
+            pag={pag}
+            empty={todas.length ? 'Ninguna marca coincide.' : 'Ninguna marca tiene precio Mayorista todavía.'}
+          >
+            {pag.visibles.map((m) => {
+              const e = ESTADOS_MARCA[m.estado];
+              return (
+                <tr key={m.marca}>
+                  <td><strong>{m.marca}</strong></td>
+                  <td style={{ whiteSpace: 'nowrap' }}><Pill pill={e.pill} label={e.label} /></td>
+                  <td className={s.num}>{m.conMayorista ? num(m.conMayorista, 0) : '—'}</td>
+                  <td className={s.num}>
+                    {num(m.enX3, 0)}
+                    {m.enX3 > m.mayoristaEnX3 && m.conMayorista > 0 && (
+                      <div className={s.muted} style={{ fontSize: 12 }}>{num(m.enX3 - m.mayoristaEnX3, 0)} sin Mayorista</div>
+                    )}
+                  </td>
+                  <td className={s.num} style={m.faltan ? { color: 'var(--crm-color-danger)', fontWeight: 600 } : undefined}>{m.faltan ? num(m.faltan, 0) : '—'}</td>
+                  <td style={{ minWidth: 110 }}>
+                    {m.avance == null ? <span className={s.muted}>—</span> : (
+                      <div style={{ display: 'grid', gap: 2 }}>
+                        <Barra valor={m.avance} />
+                        <span className={s.muted} style={{ fontSize: 12 }}>{num(m.avance * 100, 0)}%</span>
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      {m.enX3 > 0 && <Btn small onClick={() => onVer(m.marca)}>Ver en la tabla</Btn>}
+                      {isAdmin && m.faltan > 0 && <Btn small variant="btn-primary" onClick={() => onAgregar(m.marca)}>+ Agregar {num(m.faltan, 0)}</Btn>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+          <div className={s.hint} style={{ margin: 0 }}>
+            Cuentan los productos a la venta (no archivados, no granel, no exclusivos de Coffit). «Completa»: todos los que tienen Mayorista ya tienen X3.
+            «+ Agregar» abre la ventana con la marca elegida y solo los que faltan.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Barra({ valor, alto = 6 }) {
+  const v = Math.max(0, Math.min(1, Number(valor) || 0));
+  const color = v >= 0.999 ? 'var(--crm-color-success)' : v > 0 ? 'var(--crm-color-warning)' : 'var(--crm-color-danger)';
+  return (
+    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)}
+      style={{ height: alto, borderRadius: 999, background: 'var(--crm-color-border)', overflow: 'hidden' }}>
+      <div style={{ width: `${v * 100}%`, height: '100%', background: color }} />
     </div>
   );
 }

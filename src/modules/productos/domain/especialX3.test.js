@@ -49,3 +49,35 @@ test('el cartel usa el texto guardado; vacío es no imprimir', () => {
   assert.equal(textoCartelMarca({ marca: 'COCA', etiquetaMarca: null }), 'COCA');
   assert.equal(textoCartelMarca({ marca: 'COCA', etiquetaMarca: '' }), '');
 });
+
+test('marcasX3: completa, a medias, sin X3 y en la X3 sin Mayorista', async () => {
+  const { marcasX3 } = await import('./especialX3.js');
+  const filaMayorista = crearFilaMayorista(listas);
+  const may = { listaId: 1, precioFinalUnitario: 900 };
+  const x3 = { listaId: 30, precioFinalUnitario: 950 };
+  const productos = [
+    { id: 1, marca: 'COCA', listas: [may, x3] },
+    { id: 2, marca: 'COCA', listas: [may, x3] },
+    { id: 3, marca: 'ACME', listas: [may, x3] },
+    { id: 4, marca: 'ACME', listas: [may] },
+    { id: 5, marca: 'ACME', listas: [may], estado: 'archivado' },
+    { id: 6, marca: 'NADA', listas: [may] },
+    { id: 7, marca: 'NADA', listas: [may], tipo: 'granel' },
+    { id: 8, marca: 'SUELTA', listas: [x3] },
+    { id: 9, marca: 'SINLISTA', listas: [{ listaId: 3, precioFinalUnitario: 1 }] },
+    { id: 10, marca: 'COFFIT', listas: [may], soloCafeteria: true },
+  ];
+  const r = marcasX3(productos, { x3Id: 30, filaMayorista, vendible: (p) => !p.soloCafeteria });
+  const por = Object.fromEntries(r.map((x) => [x.marca, x]));
+  assert.deepEqual(Object.keys(por).sort(), ['ACME', 'COCA', 'NADA', 'SUELTA']);
+  assert.equal(por.COCA.estado, 'completa');
+  assert.equal(por.COCA.avance, 1);
+  assert.equal(por.ACME.estado, 'parcial');
+  assert.deepEqual(por.ACME.faltanIds, [4]);
+  assert.equal(por.NADA.estado, 'sin');
+  assert.equal(por.NADA.conMayorista, 1);
+  assert.equal(por.SUELTA.estado, 'soloX3');
+  assert.equal(por.SUELTA.avance, null);
+  /* Primero las que más faltan. */
+  assert.equal(r[0].faltan >= r[r.length - 1].faltan, true);
+});
