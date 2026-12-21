@@ -73,8 +73,14 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   /* Desde «+ Agregar» de «Marcas y la X3» (21/12/2026, Lucas: «que al apretar agregar
      ya me lleve a esa parte»): entra por producto, filtrado por esa marca y con sus
      productos tildados, para ver el markup sugerido de una. */
-  const [modo, setModo] = useState(marcaProductos ? 'productos' : 'marcas');
-  const [marcaProd, setMarcaProd] = useState(marcaProductos || '');
+  /* Una marca o varias (21/12/2026: desde las tildadas de «Marcas y la X3»). */
+  const marcasEntrada = useMemo(
+    () => [...new Set((Array.isArray(marcaProductos) ? marcaProductos : [marcaProductos]).filter(Boolean))],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [modo, setModo] = useState(marcasEntrada.length ? 'productos' : 'marcas');
+  const [marcasProd, setMarcasProd] = useState(marcasEntrada);
   const porProducto = modo === 'productos';
   const [qProd, setQProd] = useState('');
   const [prodSel, setProdSel] = useState(() => new Set());
@@ -171,23 +177,23 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   [store.state.productos, listasMayorista, listaDestinoId, excluirYa]);
   const conMayoristaVisibles = useMemo(() => {
     const ql = norm(qProd.trim());
-    const deMarca = marcaProd ? conMayorista.filter(({ p }) => p.marca === marcaProd) : conMayorista;
+    const deMarca = marcasProd.length ? conMayorista.filter(({ p }) => marcasProd.includes(p.marca)) : conMayorista;
     if (!ql) return deMarca;
     const palabras = ql.split(/\s+/);
     return deMarca.filter(({ p }) => {
       const texto = norm(`${p.nombre} ${p.marca ?? ''} ${p.codigo ?? ''} ${p.codigoPropio ?? ''} ${p.codigoBarras ?? ''}`);
       return palabras.every((w) => texto.includes(w));
     });
-  }, [conMayorista, qProd, marcaProd]);
-  const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${marcaProd}|${listaDestinoId}`);
-  const filtrandoProd = !!(qProd.trim() || marcaProd);
+  }, [conMayorista, qProd, marcasProd]);
+  const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${marcasProd.join('|')}|${listaDestinoId}`);
+  const filtrandoProd = !!(qProd.trim() || marcasProd.length);
   /* Al entrar con una marca, sus productos quedan tildados (una sola vez). */
   const tildoMarca = useRef(false);
   useEffect(() => {
-    if (!marcaProductos || tildoMarca.current || !conMayorista.length) return;
+    if (!marcasEntrada.length || tildoMarca.current || !conMayorista.length) return;
     tildoMarca.current = true;
-    setProdSel(new Set(conMayorista.filter(({ p }) => p.marca === marcaProductos).map(({ p }) => p.id)));
-  }, [marcaProductos, conMayorista]);
+    setProdSel(new Set(conMayorista.filter(({ p }) => marcasEntrada.includes(p.marca)).map(({ p }) => p.id)));
+  }, [marcasEntrada, conMayorista]);
   /*
    * EL MARKUP MINORISTA Y EL SUGERIDO (19/12/2026, Lucas: «poneme columna de markup
    * minorista también y que me aconseje cuál sería el markup promedio entre el
@@ -379,13 +385,18 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
             id="apm-buscar-producto" type="search" placeholder="Buscar producto, marca o código…"
             value={qProd} onChange={(e) => setQProd(e.target.value)} style={{ width: '100%', marginBottom: 6 }}
           />
-          {marcaProd && (
+          {marcasProd.length > 0 && (
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 6px' }}>
-              <span className={s.chip}>
-                Marca: <strong>{marcaProd}</strong> · {num(conMayorista.filter(({ p }) => p.marca === marcaProd).length, 0)}
-                <button type="button" className={s.chipX} aria-label={`Ver todas las marcas, no solo ${marcaProd}`} onClick={() => setMarcaProd('')}>×</button>
+              {marcasProd.map((m) => (
+                <span key={m} className={s.chip}>
+                  <strong>{m}</strong> · {num(conMayorista.filter(({ p }) => p.marca === m).length, 0)}
+                  <button type="button" className={s.chipX} aria-label={`Sacar ${m} del filtro`} onClick={() => setMarcasProd(marcasProd.filter((x) => x !== m))}>×</button>
+                </span>
+              ))}
+              <span className={s.muted} style={{ fontSize: 13 }}>
+                {marcasProd.length > 1 ? 'Solo se ven estas marcas. ' : 'Solo se ve esta marca. '}
+                <button type="button" style={{ background: 'none', border: 0, padding: 0, color: 'var(--crm-color-primary)', cursor: 'pointer', textDecoration: 'underline' }} onClick={() => setMarcasProd([])}>Ver todas</button>
               </span>
-              <span className={s.muted} style={{ fontSize: 13 }}>Tocá la × para ver los productos de todas las marcas.</span>
             </div>
           )}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 0 6px' }}>

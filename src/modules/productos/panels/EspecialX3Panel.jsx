@@ -289,6 +289,16 @@ function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
     return todas.filter((m) => (!filtro || m.estado === filtro) && (!ql || norm(m.marca).includes(ql)));
   }, [todas, filtro, qm]);
   const pag = usePaginado(filas, 'x3-marcas', `${filtro}|${qm}`);
+  /* Varias marcas de una (21/12/2026, Lucas: «permitime que pueda marcar varias
+     marcas»): se tildan las que tienen algo por agregar y se abren juntas. */
+  const [selMarcas, setSelMarcas] = useState(() => new Set());
+  const tildables = filas.filter((m) => m.faltan > 0);
+  const elegidasMarcas = todas.filter((m) => selMarcas.has(m.marca) && m.faltan > 0);
+  const faltanElegidas = elegidasMarcas.reduce((a, m) => a + m.faltan, 0);
+  const tildarMarcas = (lista, on) => setSelMarcas((prev) => {
+    const n = new Set(prev); lista.forEach((m) => (on ? n.add(m) : n.delete(m))); return n;
+  });
+  const todasTildadas = tildables.length > 0 && tildables.every((m) => selMarcas.has(m.marca));
   const cambiarAbierto = () => {
     const v = !abierto; setAbierto(v);
     try { localStorage.setItem(CLAVE_VER_MARCAS, v ? '1' : '0'); } catch { /* privado */ }
@@ -334,8 +344,23 @@ function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
             <input id="x3-marcas-buscar" type="search" placeholder="Buscar marca…" value={qm} onChange={(e) => setQm(e.target.value)} style={{ maxWidth: 220 }} />
           </div>
 
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <strong>{elegidasMarcas.length ? `${num(elegidasMarcas.length, 0)} marca(s) tildada(s) · ${num(faltanElegidas, 0)} producto(s) por agregar` : 'Tildá varias marcas para agregarlas juntas'}</strong>
+              <span style={{ flex: 1 }} />
+              {elegidasMarcas.length > 0 && <Btn small onClick={() => setSelMarcas(new Set())}>Destildar</Btn>}
+              <Btn
+                small variant="btn-primary" disabled={!elegidasMarcas.length}
+                onClick={() => onAgregar(elegidasMarcas.map((m) => m.marca))}
+              >
+                + Agregar {elegidasMarcas.length ? `las ${num(elegidasMarcas.length, 0)} marcas (${num(faltanElegidas, 0)})` : 'las tildadas'}
+              </Btn>
+            </div>
+          )}
+
           <Table
             cols={[
+              ...(isAdmin ? [{ h: <input type="checkbox" aria-label="Tildar las marcas que se ven" checked={todasTildadas} disabled={!tildables.length} onChange={(e) => tildarMarcas(tildables.map((m) => m.marca), e.target.checked)} /> }] : []),
               { h: 'Marca' }, { h: 'Estado' }, { h: 'Con Mayorista', num: true }, { h: 'Ya en la X3', num: true },
               { h: 'Faltan', num: true }, { h: 'Avance' }, { h: '' },
             ]}
@@ -346,6 +371,14 @@ function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
               const e = ESTADOS_MARCA[m.estado];
               return (
                 <tr key={m.marca}>
+                  {isAdmin && (
+                    <td>
+                      <input
+                        type="checkbox" aria-label={`Tildar ${m.marca}`} disabled={!m.faltan}
+                        checked={selMarcas.has(m.marca) && m.faltan > 0} onChange={(ev) => tildarMarcas([m.marca], ev.target.checked)}
+                      />
+                    </td>
+                  )}
                   <td><strong>{m.marca}</strong></td>
                   <td style={{ whiteSpace: 'nowrap' }}><Pill pill={e.pill} label={e.label} /></td>
                   <td className={s.num}>{m.conMayorista ? num(m.conMayorista, 0) : '—'}</td>
@@ -376,7 +409,7 @@ function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
           </Table>
           <div className={s.hint} style={{ margin: 0 }}>
             Cuentan los productos a la venta (no archivados, no granel, no exclusivos de Coffit). «Completa»: todos los que tienen Mayorista ya tienen X3.
-            «+ Agregar» abre la ventana en «Productos con lista Mayorista», con los que le faltan a esa marca ya tildados y su markup sugerido.
+            «+ Agregar» (de una marca o de las tildadas) abre la ventana en «Productos con lista Mayorista», con los que les faltan ya tildados y su markup sugerido.
           </div>
         </>
       )}
