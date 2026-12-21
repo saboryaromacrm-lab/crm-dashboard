@@ -81,6 +81,9 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   );
   const [modo, setModo] = useState(marcasEntrada.length ? 'productos' : 'marcas');
   const [marcasProd, setMarcasProd] = useState(marcasEntrada);
+  /* VER POR MARCA (21/12/2026, Lucas: «que acá me muestre por marcas, y pueda marcar
+     varias marcas a la vez»): la misma selección de productos, agrupada por marca. */
+  const [vistaProd, setVistaProd] = useState(marcasEntrada.length ? 'productos' : 'marcas');
   const porProducto = modo === 'productos';
   const [qProd, setQProd] = useState('');
   const [prodSel, setProdSel] = useState(() => new Set());
@@ -221,6 +224,26 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conMayorista, conMayoristaVisibles, prodSel, baseId]);
+  /* Las marcas de lo que se ve, con cuántos tildados y sus markups. */
+  const marcasVisibles = useMemo(() => {
+    const m = new Map();
+    for (const x of conMayoristaVisibles) {
+      const k = x.p.marca || '(sin marca)';
+      if (!m.has(k)) m.set(k, { marca: k, ids: [], tildados: 0, mins: [], mays: [], medios: [] });
+      const r = m.get(k);
+      r.ids.push(x.p.id);
+      if (prodSel.has(x.p.id)) r.tildados += 1;
+      const mn = markupDe(filaBase(x.p)); const my = markupDe(x.f); const md = medioDe(x);
+      if (mn != null) r.mins.push(mn);
+      if (my != null) r.mays.push(my);
+      if (md != null) r.medios.push(md);
+    }
+    return [...m.values()].sort((a, b) => b.ids.length - a.ids.length || a.marca.localeCompare(b.marca, 'es'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conMayoristaVisibles, prodSel, baseId]);
+  const pagMarcasProd = usePaginado(marcasVisibles, 'x3-por-producto-marcas', `${qProd}|${marcasProd.join('|')}|${listaDestinoId}`);
+  const todasMarcasTildadas = marcasVisibles.length > 0 && marcasVisibles.every((r) => r.tildados === r.ids.length);
+  const marcasConTildados = marcasVisibles.filter((r) => r.tildados > 0).length;
   const productoIds = porProducto
     ? conMayorista.filter(({ p }) => prodSel.has(p.id)).map(({ p }) => p.id)
     : marcasSel.flatMap((m) => candidatosDe(m));
@@ -407,6 +430,18 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
               Destildar {filtrandoProd ? 'los que se ven' : 'todos'}
             </Btn>
           </div>
+          <div role="group" aria-label="Cómo ver" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 6px' }}>
+            <span className={s.muted}>Ver:</span>
+            <Btn small variant={vistaProd === 'marcas' ? 'btn-primary' : 'btn-ghost'} aria-pressed={vistaProd === 'marcas'} onClick={() => setVistaProd('marcas')}>
+              Por marca · {num(marcasVisibles.length, 0)}
+            </Btn>
+            <Btn small variant={vistaProd === 'productos' ? 'btn-primary' : 'btn-ghost'} aria-pressed={vistaProd === 'productos'} onClick={() => setVistaProd('productos')}>
+              Por producto · {num(conMayoristaVisibles.length, 0)}
+            </Btn>
+            {vistaProd === 'marcas' && marcasConTildados > 0 && (
+              <span className={s.muted} style={{ fontSize: 13 }}>{num(marcasConTildados, 0)} marca(s) con productos tildados</span>
+            )}
+          </div>
           {sugerido && (
             <div className={cx(s.callout, s.info)} style={{ margin: '0 0 8px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ flex: '1 1 320px' }}>
@@ -421,6 +456,46 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
               </Btn>
             </div>
           )}
+          {vistaProd === 'marcas' ? (
+            <Table
+              cols={[
+                { h: <CasillaMarca label="Tildar todas las marcas que se ven" tildados={todasMarcasTildadas ? 1 : marcasConTildados ? 0.5 : 0} onChange={(on) => elegirProductos(conMayoristaVisibles.map(({ p }) => p.id), on)} /> },
+                { h: 'Marca' }, { h: 'Productos', num: true }, { h: 'Tildados', num: true },
+                { h: 'Markup Minorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Del medio', num: true }, { h: '' },
+              ]}
+              pag={pagMarcasProd}
+              empty={qProd.trim() ? 'Ninguna marca con ese nombre.' : 'Ninguna marca con productos para agregar.'}
+            >
+              {pagMarcasProd.visibles.map((r) => {
+                const rango = (arr) => {
+                  if (!arr.length) return <span className={s.muted}>—</span>;
+                  const lo = Math.min(...arr); const hi = Math.max(...arr);
+                  return hi - lo >= 0.05 ? `${num(lo, 1)}% a ${num(hi, 1)}%` : `${num(lo, 1)}%`;
+                };
+                const medio = r.medios.length ? r.medios.reduce((a, b) => a + b, 0) / r.medios.length : null;
+                return (
+                  <tr key={r.marca}>
+                    <td>
+                      <CasillaMarca
+                        label={`Tildar todos los productos de ${r.marca}`}
+                        tildados={r.tildados === r.ids.length ? 1 : r.tildados ? 0.5 : 0}
+                        onChange={(on) => elegirProductos(r.ids, on)}
+                      />
+                    </td>
+                    <td><strong>{r.marca}</strong></td>
+                    <td className={s.num}>{num(r.ids.length, 0)}</td>
+                    <td className={s.num}>{r.tildados ? <strong>{num(r.tildados, 0)}</strong> : <span className={s.muted}>0</span>}</td>
+                    <td className={s.num}>{rango(r.mins)}</td>
+                    <td className={s.num}>{rango(r.mays)}</td>
+                    <td className={s.num}>{medio != null ? <strong>{num(medio, 1)}%</strong> : <span className={s.muted}>—</span>}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <Btn small onClick={() => { setMarcasProd([r.marca]); setVistaProd('productos'); }}>Ver sus productos</Btn>
+                    </td>
+                  </tr>
+                );
+              })}
+            </Table>
+          ) : (
           <Table
             cols={[{ h: '' }, { h: 'Producto' }, { h: 'Marca' }, { h: 'Minorista', num: true }, { h: 'Markup Minorista', num: true }, { h: 'Mayorista', num: true }, { h: 'Markup Mayorista', num: true }, { h: 'Mayorista desde', num: true }, { h: 'Del medio', num: true }]}
             pag={pagProd}
@@ -450,6 +525,7 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
               );
             })}
           </Table>
+          )}
         </>
       ) : (
       <>
@@ -607,4 +683,11 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
       )}
     </ModalShell>
   );
+}
+
+/** La casilla de una marca: tildada, a medias (algunos de sus productos) o sin tildar. */
+function CasillaMarca({ label, tildados, onChange }) {
+  const ref = useRef(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = tildados > 0 && tildados < 1; }, [tildados]);
+  return <input ref={ref} type="checkbox" aria-label={label} checked={tildados === 1} onChange={(e) => onChange(e.target.checked)} />;
 }
