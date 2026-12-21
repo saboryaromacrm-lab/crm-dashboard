@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { cx } from '@shared/utils/classNames.js';
 import { avisarCuentasCompletas } from '@core/layout/components/cuentasCompletas.js';
 import { rangoDe } from '@modules/gerencia/panels/metricas/formato.js';
+import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { Fechas } from '../components/Fechas.jsx';
 import { useResource } from '../hooks/useResource.js';
@@ -209,6 +210,7 @@ function VistaCuentas({ tick }) {
 
 function VistaPagos() {
   const { proveedores, toast, openModal, recargarContadores } = useProveedores();
+  const { can } = usePermissions();
   const [proveedorId, setProveedorId] = useState('');
   const [[desde, hasta], setFechas] = useState(() => rangoDe('mes'));
   const [anulados, setAnulados] = useState(false);
@@ -264,6 +266,14 @@ function VistaPagos() {
                 <Btn small onClick={() => copiar(`${p.titular} · ${p.cbuAlias} · ${money(p.importe)}`)}>Copiar</Btn>
                 {p.propio && !p.anuladoEn && (
                   <Btn small variant="btn-delete" onClick={() => openModal('anularPagoPropio', { pago: p, onChange: () => { reload(); recargarContadores(); } })}>Anular</Btn>
+                )}
+                {p.anulableConNota && can('ventas.corregir-transferencia') && (
+                  <Btn
+                    small variant="btn-delete" title="La venta tiene nota de crédito por el total"
+                    onClick={() => openModal('anularPagoConNota', { pago: p, onChange: () => { reload(); recargarContadores(); } })}
+                  >
+                    Anular
+                  </Btn>
                 )}
               </div>
             </td>

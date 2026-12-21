@@ -475,6 +475,49 @@ export function PagoPropioModal({ cuenta: c, onChange }) {
   );
 }
 
+/**
+ * ANULAR LA TRANSFERENCIA DE UNA VENTA CON NOTA DE CRÉDITO (21/12/2026, caso
+ * RECALDE VICTOR / PECANES): la venta se cobró con una transferencia a esta
+ * cuenta, se le hizo nota de crédito por el total y se volvió a cobrar con
+ * otra transferencia, cuando el cliente transfirió una sola vez. Solo el
+ * superadmin; la API exige la nota por el total y frena si está aplicado.
+ */
+export function AnularPagoConNotaModal({ pago: p, onChange }) {
+  const { act, closeModal, toast } = useProveedores();
+  const [motivo, setMotivo] = useState('');
+  const enCurso = useRef(false);
+  const anular = async () => {
+    if (motivo.trim().length < 10) { toast('Escribí el motivo: qué pasó y cómo lo sabés.', 'err'); return; }
+    if (enCurso.current) return;
+    enCurso.current = true;
+    try {
+      const ok = await act(provApi.anularPagoConNota(p.id, motivo.trim()), 'Transferencia anulada.');
+      if (ok) { onChange?.(); avisarCuentasCompletas(); }
+    } finally { enCurso.current = false; }
+  };
+  return (
+    <ModalShell
+      title={`Anular la transferencia de ${money(p.importe)}`}
+      subtitle={`${p.proveedorNombre} · ${p.titular} · Venta ${p.documento?.etiqueta ?? ''} · ${p.clienteNombre || ''}`}
+      onClose={closeModal}
+      footer={[
+        { texto: 'Cancelar', clase: 'btn-ghost', onClick: closeModal },
+        { texto: 'Anular la transferencia', clase: 'btn-delete', onClick: anular },
+      ]}
+    >
+      <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>
+        Esa venta tiene nota de crédito por el total. Usalo cuando el cliente <strong>no</strong> recuperó la plata: por ejemplo,
+        se le hizo de nuevo la venta y se cargó otra transferencia por la misma plata. Vuelve a faltar ese importe en la cuenta y
+        se anula el pago en la cuenta corriente de {p.proveedorNombre}. Si ya está aplicado a una factura, primero hay que desaplicarlo.
+      </div>
+      <div className={s.field}>
+        <label>Motivo <span className={s.req}>*</span></label>
+        <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej: el cliente transfirió una sola vez; se volvió a facturar" />
+      </div>
+    </ModalShell>
+  );
+}
+
 /** Anular un pago propio: con su espejo en la cuenta del proveedor (si ya se aplicó a una factura, la API frena). */
 export function AnularPagoPropioModal({ pago: p, onChange }) {
   const { act, closeModal, toast } = useProveedores();

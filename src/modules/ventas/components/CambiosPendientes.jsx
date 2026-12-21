@@ -14,7 +14,7 @@ import { Btn, money, s } from './ui.jsx';
  * `cambios`: [{ id, etiqueta, saldo, efectivoDisponible, mismoMedio }]; `elegidoId`: el que
  * paga el ticket abierto; `puedeElegir`: hay un ticket abierto.
  */
-export function CambiosPendientes({ cambios, elegidoId, puedeElegir, onElegir, onDevolver }) {
+export function CambiosPendientes({ cambios, elegidoId, puedeElegir, onElegir, onDevolver, clienteTicketId = null }) {
   const [devolviendo, setDevolviendo] = useState(null);
   const [enVuelo, setEnVuelo] = useState(false);
   if (!cambios?.length) return null;
@@ -34,12 +34,24 @@ export function CambiosPendientes({ cambios, elegidoId, puedeElegir, onElegir, o
       {cambios.map((c) => {
         const elegido = c.id === elegidoId;
         const efectivoAlcanza = c.efectivoDisponible + 0.009 >= c.saldo;
+        /* El ticket abierto es del mismo cliente (21/12/2026, caso RECALDE / PECANES). */
+        const delTicket = !elegido && clienteTicketId != null && c.clienteId === clienteTicketId;
         return (
           <div key={c.id} style={{ display: 'grid', gap: 6 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ flex: '1 1 280px' }}>
-                <strong>Cambio:</strong> la {c.etiqueta} deja <strong>{money(c.saldo)}</strong> a favor del cliente.{' '}
+                <strong>Cambio:</strong> la {c.etiqueta} deja <strong>{money(c.saldo)}</strong> a favor
+                {c.clienteNombre ? <> de <strong>{c.clienteNombre}</strong></> : ' del cliente'}.{' '}
                 {elegido ? 'Se descuenta al cobrar este ticket.' : 'Usala en el ticket de lo que se lleva, o devolvé la plata.'}
+                {c.transferidoA && !elegido && (
+                  <div style={{ marginTop: 4, color: 'var(--crm-color-danger, #b42318)', fontWeight: 600 }}>
+                    Se cobró con una transferencia a la cuenta de {c.transferidoA}. Si se lleva la mercadería, tocá «Usar en este ticket»:
+                    no le cobres otra transferencia, porque {c.transferidoA} quedaría con dos pagos por una sola.
+                  </div>
+                )}
+                {delTicket && (
+                  <div style={{ marginTop: 4, fontWeight: 600 }}>Es del cliente de este ticket.</div>
+                )}
               </span>
               {devolviendo !== c.id && (
                 <>
@@ -68,7 +80,11 @@ export function CambiosPendientes({ cambios, elegidoId, puedeElegir, onElegir, o
                 >
                   En efectivo, del cajón
                 </Btn>
-                {c.mismoMedio && <Btn small disabled={enVuelo} onClick={() => devolver(c, 'medio')}>Por el mismo medio con que pagó</Btn>}
+                {c.mismoMedio && (
+                  <Btn small disabled={enVuelo} onClick={() => devolver(c, 'medio')}>
+                    {c.transferidoA ? 'Alguien le transfiere la plata de vuelta' : 'Por el mismo medio con que pagó'}
+                  </Btn>
+                )}
                 <Btn small variant="btn-ghost" disabled={enVuelo} onClick={() => setDevolviendo(null)}>Cancelar</Btn>
                 {!efectivoAlcanza && (
                   <span className={s.hint} style={{ margin: 0 }}>

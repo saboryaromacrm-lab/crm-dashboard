@@ -68,7 +68,7 @@ export function CobroModal({
   ventaId, totales, clienteId, cajaSesionId, onCobrado, facturaInterna = false, mayorista = null, onVolverMinorista = null,
   descuentosMedio = [], onSacarDescuentos = null, cambioDescuento = null, onCambiarDescuento = null,
   ofertasMedio = null, onSacarOfertas = null,
-  cambio = null,
+  cambio = null, cambioSinUsar = null,
 }) {
   const { getCliente, config, ctx, closeModal, toast, operadorId } = useVentas();
   const cliente = getCliente(clienteId);
@@ -856,6 +856,19 @@ export function CobroModal({
       {facturaInterna && (
         <div className={s.hint} style={{ margin: '4px 0 0' }}>
           Esta sucursal todavía no factura con ARCA: <strong>Facturar</strong> emite un comprobante interno, sin CAE.
+        </div>
+      )}
+      {cambioSinUsar && (
+        <div
+          className={cx(s.callout, pagos.some((x) => x.medio === TERC || x.medio === 'transferencia') ? s.warn : s.info)}
+          style={{ margin: '6px 0 var(--crm-space-3)' }}
+        >
+          <strong>{cambioSinUsar.clienteNombre || 'Este cliente'} tiene un cambio sin usar:</strong> la {cambioSinUsar.etiqueta} deja{' '}
+          {money(cambioSinUsar.saldo)} a su favor. Si esto es lo que se lleva con esa plata, cerrá esta ventana y tocá
+          {' '}«Usar en este ticket» arriba del ticket.
+          {cambioSinUsar.transferidoA && (
+            <> Cobrarle otra transferencia le anota a <strong>{cambioSinUsar.transferidoA}</strong> un segundo pago que no existe.</>
+          )}
         </div>
       )}
       {cambio && (

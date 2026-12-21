@@ -165,6 +165,8 @@ export const provApi = {
   /** Pago propio (0151): Sabor y Aroma transfiere desde su cuenta, sin pasar por la caja. */
   pagoPropioCuenta: (id, data) => httpClient.post(`/cuentas-disponibles/${id}/pagos`, data),
   anularPagoPropio: (pagoId, motivo) => httpClient.post(`/cuentas-disponibles/pagos/${pagoId}/anular`, { motivo }),
+  /** La transferencia de una venta con nota de crédito por el total (21/12/2026). */
+  anularPagoConNota: (pagoId, motivo) => httpClient.post(`/cuentas-disponibles/pagos/${pagoId}/anular-con-nota`, { motivo, confirmado: true }),
   reporteCuentasDisponibles: (filtros) => httpClient.get(`/cuentas-disponibles/reporte${qs(filtros)}`),
 
   /* La caja de la sucursal (para el pago en efectivo desde el cajón) */

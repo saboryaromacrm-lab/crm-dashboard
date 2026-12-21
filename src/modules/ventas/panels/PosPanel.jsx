@@ -1711,6 +1711,11 @@ export function PosPanel() {
         mayorista: restriccion,
         /* El cambio (0236): la nota de crédito que paga este ticket. */
         cambio: cambioDelTicket,
+        /* Y el cambio del MISMO cliente que no se eligió (21/12/2026, caso RECALDE /
+           PECANES): el cobro avisa antes de cargarle otra transferencia. */
+        cambioSinUsar: !cambioDelTicket && !clienteActual.esConsumidorFinal
+          ? (cambios ?? []).find((c) => c.clienteId === clienteActual.id) ?? null
+          : null,
         /* Un descuento con nombre que exige un medio (8/10/2026): el cobro
          * ofrece solo ese medio. Si el cliente paga con otro, se saca el
          * descuento y se cobra de nuevo con el total nuevo a la vista. */
@@ -1769,7 +1774,7 @@ export function PosPanel() {
         },
       });
     });
-  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, conMedio, ofertasMedio, cambioDesc, cambioDelTicket, getCliente, can]);
+  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, conMedio, ofertasMedio, cambioDesc, cambioDelTicket, cambios, getCliente, can]);
   useEffect(() => {
     if (!reabrirCobro.current) return;
     reabrirCobro.current = false;
@@ -1837,6 +1842,7 @@ export function PosPanel() {
       puedeElegir={!!activaId}
       onElegir={(ncId) => setCambioElegido(ncId ? { ncId, ventaId: activaId } : null)}
       onDevolver={devolverCambio}
+      clienteTicketId={activaId && !clienteActual?.esConsumidorFinal ? clienteActual?.id ?? null : null}
     />
   );
 

@@ -7,7 +7,7 @@ import { ConfirmarEcheqModal, EcheqModal, FacturasEcheqModal } from './modals/Ec
 import { AjusteModal, BorrarAjusteModal } from './modals/EdocModals.jsx';
 import { FacturasMesModal } from './modals/FacturasMesModal.jsx';
 import { PagoProveedorModal, AnularPagoModal, AplicarPagoModal, EditarPagoModal } from './modals/PagosModals.jsx';
-import { AnularPagoPropioModal, CuentaDisponibleModal, PagoPropioModal, ResumenCuentaModal } from './modals/CuentasDisponiblesModals.jsx';
+import { AnularPagoConNotaModal, AnularPagoPropioModal, CuentaDisponibleModal, PagoPropioModal, ResumenCuentaModal } from './modals/CuentasDisponiblesModals.jsx';
 import { StockProveedorModal, IngresosProveedorModal } from './ProveedorMenu.jsx';
 import { DetalleReposicionModal, MandarReposicionModal, RecibirReposicionModal } from './modals/ReposicionesModals.jsx';
 import { ResolverDiferenciaModal } from './modals/DiferenciasModals.jsx';
@@ -39,6 +39,7 @@ const MODALS = {
   resumenCuenta: ResumenCuentaModal,
   pagoPropio: PagoPropioModal,
   anularPagoPropio: AnularPagoPropioModal,
+  anularPagoConNota: AnularPagoConNotaModal,
   // El menú del nombre en las tarjetas de Pedidos (5/10/2026).
   stockProveedor: StockProveedorModal,
   ingresosProveedor: IngresosProveedorModal,
