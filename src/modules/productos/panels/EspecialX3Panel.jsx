@@ -97,7 +97,7 @@ export function EspecialX3Panel() {
     };
   }, [vigentes]);
 
-  const agregar = (marcasIniciales = []) => openModal('agregarPorMarca', { modoX3: true, marcasIniciales });
+  const agregar = (marcaProductos = '') => openModal('agregarPorMarca', { modoX3: true, marcaProductos });
   /* «Ver en la tabla» desde el cuadro de marcas: filtra la tabla por esa marca y baja hasta ella. */
   const verMarca = (m) => {
     setQ(''); setSoloAvisos(false); setMarca(m);
@@ -177,7 +177,7 @@ export function EspecialX3Panel() {
         />
       </div>
 
-      <MarcasX3 x3Id={x3.id} filaMayorista={filaMayorista} isAdmin={isAdmin} onVer={verMarca} onAgregar={(m) => agregar([m])} />
+      <MarcasX3 x3Id={x3.id} filaMayorista={filaMayorista} isAdmin={isAdmin} onVer={verMarca} onAgregar={(m) => agregar(m)} />
 
       <div className={s.toolbar} style={{ margin: 0, flexWrap: 'wrap' }}>
         <input id="x3-buscar" type="search" placeholder="Buscar producto o marca…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -376,7 +376,7 @@ function MarcasX3({ x3Id, filaMayorista, isAdmin, onVer, onAgregar }) {
           </Table>
           <div className={s.hint} style={{ margin: 0 }}>
             Cuentan los productos a la venta (no archivados, no granel, no exclusivos de Coffit). «Completa»: todos los que tienen Mayorista ya tienen X3.
-            «+ Agregar» abre la ventana con la marca elegida y solo los que faltan.
+            «+ Agregar» abre la ventana en «Productos con lista Mayorista», con los que le faltan a esa marca ya tildados y su markup sugerido.
           </div>
         </>
       )}

@@ -11,7 +11,7 @@
  * que queda. Se destilda lo que no va, y recién ahí se graba, con una segunda
  * confirmación.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { useProductos } from '../../context/ProductosContext.jsx';
 import { deSaborYAroma } from '../../domain/exclusivoCoffit.js';
@@ -36,7 +36,7 @@ const ESTADO = {
  * ESPECIAL X3 (o se crea al grabar) y no se ofrece pisar lo que ya está: eso se
  * cambia desde la pantalla de la X3.
  */
-export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = false, marcasIniciales = [] }) {
+export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = false, marcasIniciales = [], marcaProductos = '' }) {
   const { store, closeModal, toast } = useProductos();
   const catalogo = store.state.listasCatalogo ?? { listas: [], modalidades: [] };
   const baseId = Number(store.state.configVentas?.listaBaseId) || null;
@@ -70,7 +70,11 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
    * productos que tienen mayorista»): en vez de marcas enteras, la lista de los
    * productos con precio Mayorista que todavía no están, para tildar de a uno o todos.
    */
-  const [modo, setModo] = useState('marcas');
+  /* Desde «+ Agregar» de «Marcas y la X3» (21/12/2026, Lucas: «que al apretar agregar
+     ya me lleve a esa parte»): entra por producto, filtrado por esa marca y con sus
+     productos tildados, para ver el markup sugerido de una. */
+  const [modo, setModo] = useState(marcaProductos ? 'productos' : 'marcas');
+  const [marcaProd, setMarcaProd] = useState(marcaProductos || '');
   const porProducto = modo === 'productos';
   const [qProd, setQProd] = useState('');
   const [prodSel, setProdSel] = useState(() => new Set());
@@ -167,14 +171,23 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
   [store.state.productos, listasMayorista, listaDestinoId, excluirYa]);
   const conMayoristaVisibles = useMemo(() => {
     const ql = norm(qProd.trim());
-    if (!ql) return conMayorista;
+    const deMarca = marcaProd ? conMayorista.filter(({ p }) => p.marca === marcaProd) : conMayorista;
+    if (!ql) return deMarca;
     const palabras = ql.split(/\s+/);
-    return conMayorista.filter(({ p }) => {
+    return deMarca.filter(({ p }) => {
       const texto = norm(`${p.nombre} ${p.marca ?? ''} ${p.codigo ?? ''} ${p.codigoPropio ?? ''} ${p.codigoBarras ?? ''}`);
       return palabras.every((w) => texto.includes(w));
     });
-  }, [conMayorista, qProd]);
-  const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${listaDestinoId}`);
+  }, [conMayorista, qProd, marcaProd]);
+  const pagProd = usePaginado(conMayoristaVisibles, 'x3-por-producto', `${qProd}|${marcaProd}|${listaDestinoId}`);
+  const filtrandoProd = !!(qProd.trim() || marcaProd);
+  /* Al entrar con una marca, sus productos quedan tildados (una sola vez). */
+  const tildoMarca = useRef(false);
+  useEffect(() => {
+    if (!marcaProductos || tildoMarca.current || !conMayorista.length) return;
+    tildoMarca.current = true;
+    setProdSel(new Set(conMayorista.filter(({ p }) => p.marca === marcaProductos).map(({ p }) => p.id)));
+  }, [marcaProductos, conMayorista]);
   /*
    * EL MARKUP MINORISTA Y EL SUGERIDO (19/12/2026, Lucas: «poneme columna de markup
    * minorista también y que me aconseje cuál sería el markup promedio entre el
@@ -366,12 +379,21 @@ export function AgregarPorMarcaModal({ listaId: listaInicial = null, modoX3 = fa
             id="apm-buscar-producto" type="search" placeholder="Buscar producto, marca o código…"
             value={qProd} onChange={(e) => setQProd(e.target.value)} style={{ width: '100%', marginBottom: 6 }}
           />
+          {marcaProd && (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 6px' }}>
+              <span className={s.chip}>
+                Marca: <strong>{marcaProd}</strong> · {num(conMayorista.filter(({ p }) => p.marca === marcaProd).length, 0)}
+                <button type="button" className={s.chipX} aria-label={`Ver todas las marcas, no solo ${marcaProd}`} onClick={() => setMarcaProd('')}>×</button>
+              </span>
+              <span className={s.muted} style={{ fontSize: 13 }}>Tocá la × para ver los productos de todas las marcas.</span>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 0 6px' }}>
             <Btn small onClick={() => elegirProductos(conMayoristaVisibles.map(({ p }) => p.id), true)}>
-              Tildar {qProd.trim() ? `los ${num(conMayoristaVisibles.length, 0)} que se ven` : `los ${num(conMayoristaVisibles.length, 0)}`}
+              Tildar {filtrandoProd ? `los ${num(conMayoristaVisibles.length, 0)} que se ven` : `los ${num(conMayoristaVisibles.length, 0)}`}
             </Btn>
             <Btn small onClick={() => elegirProductos(conMayoristaVisibles.map(({ p }) => p.id), false)}>
-              Destildar {qProd.trim() ? 'los que se ven' : 'todos'}
+              Destildar {filtrandoProd ? 'los que se ven' : 'todos'}
             </Btn>
           </div>
           {sugerido && (
