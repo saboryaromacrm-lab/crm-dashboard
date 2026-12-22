@@ -74,6 +74,16 @@ export function PedidosPanel() {
     } catch (e) { toast(errorMsg(e), 'err'); }
   };
 
+  /* HACE CUÁNTO SE ENVIÓ (22/12/2026, Lucas: «cuando dice enviado así en verde, que ahí me muestre
+     chico también en una línea hace cuánto se envió el pedido»). En el día, en minutos u horas. */
+  const enviadoHace = (iso) => {
+    if (!iso) return null;
+    const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+    const dias = diasCalendario(iso);
+    if (dias === 0) return min < 1 ? 'recién' : min < 60 ? `hoy, hace ${min} min` : `hoy, hace ${Math.floor(min / 60)} h`;
+    return hace(dias);
+  };
+
   const Tarjeta = ({ t }) => {
     const revisadoHace = t.revisadoAt ? diasCalendario(t.revisadoAt) : null;
     const anotadaHace = t.fechaAlta ? diasCalendario(t.fechaAlta) : null;
@@ -93,7 +103,7 @@ export function PedidosPanel() {
             borderColor: tinte,
           }),
         }}
-        title={enviada ? 'Pedido enviado: esperando que el proveedor lo confirme' : vista ? `Ya lo viste ${hace(revisadoHace)}` : undefined}
+        title={enviada ? `Pedido enviado${t.pedidoEnviadoEn ? ` el ${fmtFechaHora(t.pedidoEnviadoEn)}` : ''}: esperando que el proveedor lo confirme` : vista ? `Ya lo viste ${hace(revisadoHace)}` : undefined}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
           <div style={{ minWidth: 0, display: 'flex' }}>
@@ -111,6 +121,13 @@ export function PedidosPanel() {
             </button>
           </div>
         </div>
+        {enviada && (
+          <div style={{ fontSize: 12, lineHeight: 1.3, color: 'var(--crm-color-text-secondary)', marginTop: 1 }}>
+            {t.pedidoEnviadoEn
+              ? <>Enviado {enviadoHace(t.pedidoEnviadoEn)}{abierta && <> · el {fmtFechaHora(t.pedidoEnviadoEn)}</>}</>
+              : 'Enviado · sin fecha (se marcó antes de que se guardara)'}
+          </div>
+        )}
         {abierta && (
           <>
             {/* CUÁNDO SE ANOTÓ (19/10/2026, pedido del dueño): la fecha en que se asentó
