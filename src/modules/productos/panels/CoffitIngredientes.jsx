@@ -20,7 +20,7 @@ import { useResource } from '@modules/gastos/hooks/useResource.js';
 import { money, num, fmtFecha } from '../domain/format.js';
 import { kgPorUnidadDe } from '../domain/alPeso.js';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
-import { Table, Btn, s } from '../components/ui.jsx';
+import { Table, Btn, Pill, s } from '../components/ui.jsx';
 import { horaAr } from '@shared/utils/hora.js';
 
 const ETIQUETA_COSTO = { kg: 'kg', g: 'g', '100g': '100 g', l: 'litro', ml: 'ml', '100ml': '100 ml', u: 'unidad', doc: 'docena' };
@@ -245,14 +245,18 @@ function EstadoCoffitcost({ version, onEnviado, toast }) {
 
 /*
  * RECHAZADOS POR COFFITCOST (15/12/2026, pedido del dueño): lo que se mandó y
- * CoffitCost no usó, con el motivo que dio y qué hacer. Sale de la respuesta
- * del último envío bueno; «desde» mira los envíos anteriores.
+ * CoffitCost no usó, con el motivo que dio y qué hacer.
+ *
+ * FILA POR FILA (22/12/2026, pedido del dueño: «me sale como que se enviaron
+ * y se actualizaron, pero esos ingredientes no los tengo en Coffit»): el
+ * recuadro de arriba es un resumen del último envío con botones que filtran,
+ * y cada ingrediente dice en su columna «En CoffitCost» qué pasó con él.
  */
 const MOTIVO = {
   no_encontrados: {
     titulo: 'No existe en CoffitCost',
-    por: () => 'CoffitCost no tiene ningún ingrediente con ese nombre.',
-    hacer: 'Poné en «Nombre en CoffitCost» el nombre exacto de allá (Editar), o crealo en CoffitCost.',
+    por: () => 'Allá no hay ningún ingrediente con ese nombre: el costo no llegó a ninguna receta.',
+    hacer: 'Si Coffit lo usa: «Editar» y poné el nombre exacto de allá, o crealo en CoffitCost. Si no lo usa: «Quitar».',
   },
   unidad_incompatible: {
     titulo: 'Unidad distinta',
@@ -261,7 +265,7 @@ const MOTIVO = {
   },
   ambiguos: {
     titulo: 'Nombre repetido allá',
-    por: () => 'En CoffitCost hay más de un ingrediente que coincide con ese nombre y no sabe a cuál ponérselo.',
+    por: () => 'En CoffitCost hay más de un ingrediente con ese nombre y no sabe a cuál ponérselo.',
     hacer: 'Dejá uno solo con ese nombre en CoffitCost, o usá un nombre más preciso.',
   },
   mas_viejos: {
@@ -275,28 +279,41 @@ const MOTIVO = {
     hacer: 'Revisá el costo convertido del ingrediente (que no sea 0 ni absurdo).',
   },
   otro: {
-    titulo: 'Otro motivo',
+    titulo: 'No lo tomó',
     por: (d, x) => `CoffitCost lo puso en «${String(x.clave).replace(/_/g, ' ')}».`,
     hacer: 'Consultalo con quien maneja CoffitCost.',
   },
 };
-const fmtCostoEnviado = (e) => (e ? `$${Number(e.costo).toLocaleString('es-AR', { maximumFractionDigits: 4 })} /${e.unidad}` : '—');
+/* Las listas de CoffitCost que no son de las conocidas, con su explicación (22/12/2026). */
+const MOTIVO_CLAVE = {
+  con_factura: {
+    titulo: 'Allá manda su factura',
+    por: () => 'CoffitCost tiene para este ingrediente un costo sacado de una factura cargada allá, y no lo pisa con el nuestro.',
+    hacer: 'Si el costo bueno es el nuestro, sacale esa factura en CoffitCost. Si es el de allá, no hace falta nada.',
+  },
+};
+const motivoDe = (x) => MOTIVO_CLAVE[x.clave] ?? MOTIVO[x.motivo] ?? MOTIVO.otro;
 
-function RechazadosCoffitcost({ version, onEditar }) {
-  const { data: r } = useResource(`coffitcost-rechazados:${version}`, () => httpClient.get('/cafeteria/ingredientes/coffitcost/rechazados'));
-  const [abierto, setAbierto] = useState(true);
-  const [verActualizados, setVerActualizados] = useState(false);
+/** Qué pasó con cada ingrediente en el último envío: etiqueta, color y el nombre del filtro. */
+const ESTADO = {
+  rechazado: { label: '✗ Rechazado', pill: 'est-cancelada', filtro: 'Rechazados' },
+  actualizado: { label: '✓ Actualizado', pill: 'est-recibida', filtro: 'Actualizados' },
+  igual: { label: '= Ya estaba igual', pill: null, filtro: 'Ya estaban igual' },
+  sin_mandar: { label: 'Sin mandar todavía', pill: 'est-pendiente', filtro: 'Sin mandar todavía' },
+  sin_costo: { label: 'No se manda', pill: null, filtro: 'Sin costo (no se mandan)' },
+};
+const ORDEN_ESTADOS = ['rechazado', 'actualizado', 'igual', 'sin_mandar', 'sin_costo'];
+const fmtPrecio = (n) => (n == null ? '—' : `$${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 4 })}`);
+
+/** El resumen del último envío: cuántos de cada cosa, y cada número filtra la lista de abajo. */
+function ResumenEnvio({ r, cuenta, filtro, setFiltro }) {
   if (!r || !r.envio) return null;
-  const n = r.rechazados?.length ?? 0;
+  const huerfanos = (r.rechazados ?? []).filter((x) => !x.ingrediente);
   return (
-    <div className={cx(s.card)} style={{ padding: 14, display: 'grid', gap: 10, borderColor: n ? 'var(--crm-color-danger)' : undefined }}>
+    <div className={cx(s.card)} style={{ padding: 14, display: 'grid', gap: 10, borderColor: cuenta.rechazado ? 'var(--crm-color-danger)' : undefined }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <strong style={{ fontSize: 15 }}>Rechazados por CoffitCost{r.leida ? ` (${n})` : ''}</strong>
-        <span className={s.hint} style={{ margin: 0 }}>
-          según el envío {r.envio.referencia} del {fmtFecha(r.envio.fecha)} {horaAr(r.envio.fecha)}
-          {r.resumen && <> · {r.resumen.recibidos ?? r.envio.cantidad} recibidos · {r.resumen.actualizados} actualizados · {r.resumen.sinCambios} sin cambios · <strong>{r.resumen.rechazados} rechazados</strong></>}
-        </span>
-        {r.leida && n > 0 && <Btn small onClick={() => setAbierto((v) => !v)} style={{ marginLeft: 'auto' }}>{abierto ? 'Ocultar' : 'Ver'}</Btn>}
+        <strong style={{ fontSize: 15 }}>Qué pasó en el último envío a CoffitCost</strong>
+        <span className={s.hint} style={{ margin: 0 }}>{r.envio.referencia} del {fmtFecha(r.envio.fecha)} {horaAr(r.envio.fecha)}</span>
       </div>
       {!r.leida ? (
         <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
@@ -304,55 +321,66 @@ function RechazadosCoffitcost({ version, onEditar }) {
             ? 'La respuesta de ese envío quedó guardada cortada (antes se guardaba solo el principio). Tocá «Enviar ahora» arriba y acá aparece el detalle completo.'
             : 'CoffitCost no devolvió el detalle en ese envío. Tocá «Enviar ahora» arriba para volver a pedirlo.'}
         </div>
-      ) : n === 0 ? (
-        <div className={s.hint} style={{ margin: 0 }}>CoffitCost usó todos los costos que le mandamos (o ya los tenía iguales).</div>
-      ) : abierto && (
-        <Table cols={[{ h: 'Ingrediente' }, { h: 'Qué mandamos', num: true }, { h: 'Por qué no lo tomó' }, { h: 'Desde' }, { h: '', cls: 'actions-col' }]}>
-          {r.rechazados.map((x) => {
-            const m = MOTIVO[x.motivo] ?? MOTIVO.otro;
-            return (
-              <tr key={`${x.clave}|${x.nombre}`}>
-                <td>
-                  <strong>{x.ingrediente?.nombre ?? x.nombre}</strong>
-                  <div className={s.hint} style={{ margin: 0 }}>en CoffitCost: <strong>{x.nombre}</strong></div>
-                  {!x.ingrediente && <div className={s.hint} style={{ margin: 0, color: 'var(--crm-color-warning)' }}>Ya no está en la lista de ingredientes (o le cambiaron el nombre).</div>}
-                </td>
-                <td className={s.num}>{fmtCostoEnviado(x.ingrediente?.enviado)}</td>
-                <td>
-                  <span style={{ color: 'var(--crm-color-danger)', fontWeight: 600 }}>{m.titulo}</span>
-                  <div style={{ fontSize: 13 }}>{m.por(x.datos ?? {}, x)}</div>
-                  {x.motivo === 'otro' && x.detalle && <div className={s.hint} style={{ margin: 0 }}>{x.detalle}</div>}
-                  <div className={s.hint} style={{ margin: '2px 0 0' }}>Qué hacer: {m.hacer}</div>
-                </td>
-                <td>
-                  {x.desde?.referencia}
-                  <div className={s.hint} style={{ margin: 0 }}>
-                    {fmtFecha(x.desde?.fecha)}{x.vecesSeguidas > 1 ? ` · ${x.vecesSeguidas} envíos seguidos` : ' · solo en este'}
-                  </div>
-                </td>
-                <td className={s['actions-col']}>
-                  {x.ingrediente && <Btn small onClick={() => onEditar(x.ingrediente.id)}>Editar</Btn>}
-                </td>
-              </tr>
-            );
-          })}
-        </Table>
-      )}
-      {r.leida && r.actualizados?.length > 0 && (
-        <div>
-          <Btn small onClick={() => setVerActualizados((v) => !v)}>{verActualizados ? 'Ocultar' : 'Ver'} {r.actualizados.length === 1 ? 'el que sí actualizó' : `los ${r.actualizados.length} que sí actualizó`}</Btn>
-          {verActualizados && (
-            <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-              {r.actualizados.map((a) => (
-                <li key={a.nombre}>
-                  {a.nombre}: {a.costoAnterior == null ? '—' : `$${a.costoAnterior.toLocaleString('es-AR', { maximumFractionDigits: 4 })}`} → <strong>{a.costoNuevo == null ? '—' : `$${a.costoNuevo.toLocaleString('es-AR', { maximumFractionDigits: 4 })}`}</strong>{a.unidad ? ` /${a.unidad}` : ''}
-                </li>
-              ))}
-            </ul>
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {ORDEN_ESTADOS.filter((k) => cuenta[k] > 0).map((k) => (
+              <Btn
+                key={k} small variant={filtro === k ? 'btn-primary' : 'btn-ghost'}
+                onClick={() => setFiltro(filtro === k ? '' : k)}
+                title={filtro === k ? 'Ver todos otra vez' : `Ver solo: ${ESTADO[k].filtro.toLowerCase()}`}
+              >
+                <span style={k === 'rechazado' && filtro !== k ? { color: 'var(--crm-color-danger)', fontWeight: 700 } : undefined}>
+                  {ESTADO[k].filtro} · {cuenta[k]}
+                </span>
+              </Btn>
+            ))}
+          </div>
+          <div className={s.hint} style={{ margin: 0 }}>
+            <strong>Rechazado</strong> = CoffitCost recibió el costo y no lo usó (en la lista dice por qué). <strong>Actualizado</strong> = cambió el costo allá.
+            {' '}<strong>Ya estaba igual</strong> = allá tenía ese mismo costo. Tocá un número para ver solo esos.
+          </div>
+          {huerfanos.length > 0 && (
+            <div className={s.hint} style={{ margin: 0 }}>
+              Además rechazó {huerfanos.length === 1 ? 'uno que ya no está' : `${huerfanos.length} que ya no están`} en la lista (o le cambiaron el nombre):{' '}
+              {huerfanos.map((x) => `${x.nombre} (${motivoDe(x).titulo.toLowerCase()})`).join(' · ')}.
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
+  );
+}
+
+/** La celda «En CoffitCost» de un ingrediente: qué pasó con él y con qué nombre se manda. */
+function CeldaCoffitcost({ f, e }) {
+  const como = <div className={s.hint} style={{ margin: '2px 0 0' }}>se manda como «{f.nombreCoffit || f.nombre}»</div>;
+  if (!e) return como;
+  const est = ESTADO[e.estado];
+  const pill = <Pill pill={est.pill} label={est.label} />;
+  if (e.estado === 'rechazado') {
+    const m = motivoDe(e);
+    return (
+      <>
+        {pill}
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--crm-color-danger)', marginTop: 3 }}>{m.titulo}</div>
+        <div style={{ fontSize: 12.5 }}>{m.por(e.datos ?? {}, e)}</div>
+        <div className={s.hint} style={{ margin: '2px 0 0' }}>Qué hacer: {m.hacer}</div>
+        {e.vecesSeguidas > 1 && <div className={s.hint} style={{ margin: '2px 0 0' }}>Pasa hace {e.vecesSeguidas} envíos (desde el {fmtFecha(e.desde?.fecha)}).</div>}
+        {como}
+      </>
+    );
+  }
+  return (
+    <>
+      {pill}
+      {e.estado === 'actualizado' && (
+        <div style={{ fontSize: 12.5, marginTop: 3 }}>{fmtPrecio(e.costoAnterior)} → <strong>{fmtPrecio(e.costoNuevo)}</strong>{e.unidad ? ` /${e.unidad}` : ''}</div>
+      )}
+      {e.estado === 'sin_mandar' && <div className={s.hint} style={{ margin: '2px 0 0' }}>Se agregó o se renombró después del último envío: sale solo en unos minutos.</div>}
+      {e.estado === 'sin_costo' && <div className={s.hint} style={{ margin: '2px 0 0' }}>Sin costo todavía: no hay nada para mandar.</div>}
+      {como}
+    </>
   );
 }
 
@@ -367,6 +395,12 @@ export function CoffitIngredientes() {
   /* Cada cambio de la lista vuelve a pedir el estado de CoffitCost (los «cambios sin mandar»). */
   const [version, setVersion] = useState(0);
   const recargar = () => { reload(); setVersion((v) => v + 1); };
+  /* Qué pasó con cada uno en el último envío (22/12/2026), y el filtro por eso: '' = todos. */
+  const { data: envio } = useResource(`coffitcost-rechazados:${version}`, () => httpClient.get('/cafeteria/ingredientes/coffitcost/rechazados'));
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const estadoDe = useMemo(() => new Map((envio?.porIngrediente ?? []).map((e) => [e.id, e])), [envio]);
+  /* Lo que se ve en la tabla: arriba solo los cambios de este envío; si tiene la lista vieja (sin porIngrediente), no filtra. */
+  const hayEstados = estadoDe.size > 0;
   /* Los ingredientes que coinciden con lo buscado: de acá salen la tabla y el filtro de proveedores. */
   const coinciden = useMemo(() => {
     const t = sinTildes(q.trim());
@@ -393,8 +427,15 @@ export function CoffitIngredientes() {
     const fecha = (f) => (f.comprobante ? Date.parse(f.comprobante.fecha) : -Infinity);
     return coinciden
       .filter((f) => !prov || (prov === SIN_COMPRA ? !f.comprobante : f.comprobante?.proveedor === prov))
+      .filter((f) => !filtroEstado || estadoDe.get(f.id)?.estado === filtroEstado)
       .sort((a, b) => fecha(b) - fecha(a) || a.nombre.localeCompare(b.nombre, 'es'));
-  }, [coinciden, prov]);
+  }, [coinciden, prov, filtroEstado, estadoDe]);
+  /* Cuántos de cada estado, de toda la lista (no de lo buscado): son los números del resumen. */
+  const cuenta = useMemo(() => {
+    const c = {};
+    for (const e of estadoDe.values()) c[e.estado] = (c[e.estado] ?? 0) + 1;
+    return c;
+  }, [estadoDe]);
   const conAviso = (data ?? []).filter((f) => f.aConfirmar?.length || f.costoBase == null).length;
 
   const quitar = async (f) => {
@@ -415,10 +456,19 @@ export function CoffitIngredientes() {
         con sus descuentos — convertido a la unidad que elijas, <strong>más el flete</strong> de esa entrega (el mismo que le cobra su cuenta). Se actualiza solo con cada factura. Un precio «a confirmar» (como las hormas a $0,10) no cuenta: sigue el anterior.
       </div>
       <EstadoCoffitcost version={version} toast={toast} onEnviado={() => setVersion((v) => v + 1)} />
-      <RechazadosCoffitcost
-        version={version}
-        onEditar={(id) => { const f = (data ?? []).find((x) => x.id === id); if (f) { setQuitando(null); setForm(f); } }}
-      />
+      <ResumenEnvio r={envio} cuenta={cuenta} filtro={filtroEstado} setFiltro={setFiltroEstado} />
+      {/* QUÉ ES LA LISTA (22/12/2026, pedido del dueño: «no sé qué hacen esos productos que están abajo»). */}
+      <div style={{ marginTop: 6 }}>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>
+          Ingredientes de Coffit ({(data ?? []).length})
+          {filtroEstado && <span style={{ fontWeight: 400, fontSize: 14 }}> · mostrando: {ESTADO[filtroEstado].filtro.toLowerCase()} ({filas.length})</span>}
+        </div>
+        <div className={s.hint} style={{ margin: '2px 0 0', maxWidth: 820 }}>
+          Los productos de Sabor y Aroma que Coffit usa en sus recetas. El ERP calcula el costo real de cada uno con la última
+          factura y se lo manda <strong>solo</strong> a CoffitCost cuando cambia. La columna <strong>«En CoffitCost»</strong> dice
+          qué pasó la última vez: si allá lo tomó, si ya lo tenía igual o si lo rechazó y por qué. Esta lista no crea nada en CoffitCost.
+        </div>
+      </div>
       <div className={s.toolbar} style={{ margin: 0 }}>
         <input type="search" placeholder="Buscar ingrediente…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar ingrediente" />
         <BuscadorOpcion
@@ -428,6 +478,14 @@ export function CoffitIngredientes() {
           value={prov} onChange={setProv}
           todos="Todos los proveedores" placeholder="Escribí el proveedor…"
         />
+        {hayEstados && (
+          <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} aria-label="Qué pasó en CoffitCost" className={s['select-inline']}>
+            <option value="">En CoffitCost: todos</option>
+            {ORDEN_ESTADOS.filter((k) => cuenta[k] > 0 || filtroEstado === k).map((k) => (
+              <option key={k} value={k}>{ESTADO[k].filtro} ({cuenta[k] ?? 0})</option>
+            ))}
+          </select>
+        )}
         {conAviso > 0 && <span className={s.hint} style={{ margin: 0, color: 'var(--crm-color-warning)', fontWeight: 600 }}>{conAviso} con aviso</span>}
         <div style={{ marginLeft: 'auto' }}>
           {!form && <Btn variant="btn-primary" small onClick={() => setForm('nuevo')}>+ Agregar ingrediente</Btn>}
@@ -444,8 +502,8 @@ export function CoffitIngredientes() {
       )}
       {error && <div className={cx(s.callout, s.warn)}>No se pudieron cargar los ingredientes: {error}</div>}
       <Table
-        cols={[{ h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo real (va a CoffitCost)', num: true }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
-        empty={loading ? 'Cargando…' : 'Todavía no hay ingredientes: «+ Agregar ingrediente» para el primero.'}
+        cols={[{ h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo real (va a CoffitCost)', num: true }, { h: 'En CoffitCost' }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
+        empty={loading ? 'Cargando…' : filtroEstado ? 'Ningún ingrediente con ese estado.' : 'Todavía no hay ingredientes: «+ Agregar ingrediente» para el primero.'}
       >
         {filas.map((f) => (
           <tr key={f.id}>
@@ -454,7 +512,6 @@ export function CoffitIngredientes() {
               <div className={s.hint} style={{ margin: 0 }}>
                 {[f.marca, f.tipo === 'granel' ? 'a granel' : (f.contenido ? `envase de ${fmtContenido(f.contenido, f.contenidoUnidad)}` : null), f.nota].filter(Boolean).join(' · ')}
               </div>
-              <div className={s.hint} style={{ margin: 0 }}>en CoffitCost: <strong>{f.nombreCoffit || f.nombre}</strong></div>
             </td>
             <td className={s.num}>
               {f.costoBase == null ? <span className={s.muted}>—</span> : (
@@ -486,6 +543,7 @@ export function CoffitIngredientes() {
                   </>
                 )}
             </td>
+            <td style={{ minWidth: 200, maxWidth: 300 }}><CeldaCoffitcost f={f} e={estadoDe.get(f.id)} /></td>
             <td>
               {f.comprobante
                 ? (
