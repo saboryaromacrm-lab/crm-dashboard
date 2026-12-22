@@ -3,6 +3,7 @@ import { cx } from '@shared/utils/classNames.js';
 import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import { ModalDesdeAfuera } from '@modules/productos/components/ModalDesdeAfuera.jsx';
 import { FotoModal } from '@modules/depositos/components/DepositoModals.jsx';
+import { ModalShell } from '@modules/productos/components/Modal.jsx';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { cantTxt, queTxt } from '../domain/diferencias.js';
@@ -44,6 +45,68 @@ function ConEcheq({ cubren }) {
       </div>
     );
   });
+}
+
+/** Un pago lleva echeq si su medio, o una de sus partes, es echeq. */
+const conMedioEcheq = (m) => m.kind === 'pago'
+  && (m.medio === 'echeq' || (m.formas ?? []).some((f) => f.medio === 'echeq') || (m.echeqs?.length ?? 0) > 0);
+
+/**
+ * VER EL ECHEQ DE UN PAGO (22/12/2026, pedido del dueño: «que acá me permita
+ * ver el echeq, que me abra un modal»). El echeq de la cartera que se cobró
+ * con ese pago —puede ser más de uno—. El pago registrado desde «Pagarle»
+ * con medio echeq no crea uno en la cartera: ahí no hay número, banco ni
+ * fecha de cobro guardados, y la ventana lo dice en vez de inventarlos.
+ */
+function EcheqDelPagoModal({ m, onCerrar }) {
+  const echeqs = m.echeqs ?? [];
+  const fila = (label, valor) => (
+    <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 8, padding: '5px 0', borderBottom: '1px solid var(--crm-color-border, #e5e7eb)' }}>
+      <span className={s.hint} style={{ margin: 0 }}>{label}</span>
+      <span>{valor}</span>
+    </div>
+  );
+  return (
+    <ModalShell
+      title={echeqs.length > 1 ? `Los ${echeqs.length} echeqs de este pago` : 'El echeq de este pago'}
+      subtitle={`Pago #${m.id} del ${fmtFecha(m.fecha)} · ${money(m.haber)}`}
+      onClose={onCerrar}
+      footer={[{ texto: 'Cerrar', onClick: onCerrar }]}
+    >
+      {echeqs.length === 0 && (
+        <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+          <p style={{ marginTop: 0 }}>
+            Este pago se registró <strong>con medio echeq</strong>, pero sin cargar el echeq en
+            Proveedores › Echeqs. Por eso no hay número, banco ni fecha de cobro guardados.
+          </p>
+          {m.referencia && <p>Referencia que se anotó en el pago: <strong>{m.referencia}</strong></p>}
+          {m.detalle && <p className={s.hint}>Concepto: {m.detalle}</p>}
+        </div>
+      )}
+      {echeqs.map((e, i) => {
+        const sinNumero = !e.numero || e.numero.startsWith('PEND-');
+        const sinBanco = !e.banco || e.banco === 'A definir';
+        return (
+          <div key={e.id} style={{ marginTop: i ? 18 : 0 }}>
+            {echeqs.length > 1 && <div style={{ fontWeight: 700, marginBottom: 4 }}>Echeq {i + 1}</div>}
+            {fila('Número', sinNumero ? <span className={s.hint} style={{ margin: 0 }}>sin número cargado</span> : <strong>{e.numero}</strong>)}
+            {fila('Banco', sinBanco ? <span className={s.hint} style={{ margin: 0 }}>sin banco cargado</span> : e.banco)}
+            {fila('Importe', <strong>{money(e.importe)}</strong>)}
+            {fila('A nombre de', e.aNombreDe || '—')}
+            {fila('Emitido', fmtFecha(e.fechaEmision))}
+            {fila('Fecha de cobro', fmtFecha(e.fechaVenc))}
+            {fila('Estado', <EstadoEcheqPill estado={e.estado} />)}
+            {e.obs && fila('Observaciones', e.obs)}
+          </div>
+        );
+      })}
+      {echeqs.length > 0 && m.aplicadoA?.length > 0 && (
+        <div style={{ marginTop: 14, fontSize: 13 }}>
+          <strong>Pagó:</strong> {partesAplicadas(m.aplicadoA, m.sinAplicar).map((x) => (x.importe == null ? x.etiqueta : `${x.etiqueta} (${money(x.importe)})`)).join(' · ')}
+        </div>
+      )}
+    </ModalShell>
+  );
 }
 
 /** El día CALENDARIO de un movimiento, en hora local. Cortar el ISO
@@ -338,6 +401,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
   const [verComp, setVerComp] = useState(null);
   /* El pago que nació de un depósito del colaborador (0262): su foto. */
   const [fotoDeposito, setFotoDeposito] = useState(null);
+  const [verEcheq, setVerEcheq] = useState(null);
   const traerComp = useCallback((store) => store.asegurarComprobante(verComp), [verComp]);
   const seAbre = (m) => (m.kind === 'comprobante' || m.kind === 'nc') && can('compras.facturacion')
     && (m.tipoDoc !== 'liquidacion' || can('liquidaciones'));
@@ -714,6 +778,12 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
               <td className={s.num}>{money(m.acumulado ?? 0)}</td>
               <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {esAjuste && esJefe && <Btn small onClick={() => borrarAjuste(m)}>×</Btn>}
+                {/* Ver el echeq (22/12/2026): número, banco, fecha de cobro y estado, en una ventana. */}
+                {conMedioEcheq(m) && (
+                  <Btn small onClick={() => setVerEcheq(m)}>
+                    {(m.echeqs?.length ?? 0) > 1 ? `Ver echeqs (${m.echeqs.length})` : 'Ver echeq'}
+                  </Btn>
+                )}
                 {/* El pago que quedó sin aplicar se ata a sus facturas (17/11/2026): si no, siguen «debiendo». */}
                 {m.kind === 'pago' && !m.agrupado && !m.esFlete && m.sinAplicar > EPS && (
                   <Btn small onClick={() => openModal('aplicarPago', { pago: m, docs, onChange: refrescar })}>Aplicar a facturas</Btn>
@@ -822,6 +892,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
           onCerrar={() => setFotoDeposito(null)}
         />
       )}
+      {verEcheq && <EcheqDelPagoModal m={verEcheq} onCerrar={() => setVerEcheq(null)} />}
       {verComp != null && (
         <ModalDesdeAfuera
           tipo="comprobanteDetalle" props={{ id: verComp, soloLectura: true }}
