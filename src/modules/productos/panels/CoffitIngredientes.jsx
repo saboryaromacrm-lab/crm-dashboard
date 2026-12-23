@@ -19,6 +19,7 @@ import { useProductos } from '../context/ProductosContext.jsx';
 import { useResource } from '@modules/gastos/hooks/useResource.js';
 import { money, num, fmtFecha } from '../domain/format.js';
 import { kgPorUnidadDe } from '../domain/alPeso.js';
+import { compararIngredientes, convertirCosto } from '../domain/costoIngrediente.js';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
 import { Table, Btn, Pill, s } from '../components/ui.jsx';
 import { horaAr } from '@shared/utils/hora.js';
@@ -41,22 +42,6 @@ function opcionesCosto(tipo, contenidoUnidad) {
   if (contenidoUnidad === 'u') return [['u', 'por unidad'], ['doc', 'por docena']];
   const liquido = contenidoUnidad === 'ml' || contenidoUnidad === 'l';
   return [...(liquido ? OPC_VOLUMEN : OPC_MASA), ['u', 'por unidad (sin convertir)'], ['doc', 'por docena']];
-}
-
-/*
- * El MISMO cálculo que el servidor (`convertir` en ingredientes.module.ts), para
- * mostrar en el formulario lo que va a ir a CoffitCost antes de guardar.
- */
-const BASE_G = { g: 1, kg: 1000, ml: 1, l: 1000, '100g': 100, '100ml': 100 };
-function convertirCosto(costoBase, tipo, { contenido, contenidoUnidad, unidadCosto }, kgPorUnidad = null) {
-  if (!(Number(costoBase) > 0)) return null;
-  const porEnvase = contenidoUnidad === 'u' && Number(contenido) > 0 ? Number(contenido) : 1;
-  if (unidadCosto === 'u') return tipo === 'granel' ? null : costoBase / porEnvase;
-  if (unidadCosto === 'doc') return tipo === 'granel' ? null : (costoBase / porEnvase) * 12;
-  const masa = ['g', 'kg', '100g'].includes(unidadCosto);
-  const pesoReal = tipo !== 'granel' && masa && Number(kgPorUnidad) > 0 ? Number(kgPorUnidad) * 1000 : 0;
-  const gramos = tipo === 'granel' ? 1000 : pesoReal || (Number(contenido) || 0) * (BASE_G[contenidoUnidad] ?? 0);
-  return gramos > 0 ? (costoBase / gramos) * BASE_G[unidadCosto] : null;
 }
 
 function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
@@ -384,6 +369,104 @@ function CeldaCoffitcost({ f, e }) {
   );
 }
 
+const POR = { kg: 'por kg', l: 'por litro', u: 'por unidad' };
+const diasDesde = (fecha) => Math.floor((Date.now() - Date.parse(fecha)) / 86400000);
+/** Más de dos meses: ese precio puede haber cambiado, y se avisa al compararlo. */
+const DIAS_PRECIO_VIEJO = 60;
+
+/**
+ * COMPARAR PRECIOS (23/12/2026, pedido de Lucas: «comparar los precios de quesos
+ * pategras que vienen de La Serenísima, de Santa Ana y de otro más; un buscador
+ * de ingredientes y poder marcarlos»). Se tildan en la lista y acá quedan uno al
+ * lado del otro, a la misma unidad, del más barato al más caro.
+ */
+function ComparadorIngredientes({ marcados, onQuitar, onLimpiar }) {
+  const { grupos, sinDato } = useMemo(() => compararIngredientes(marcados), [marcados]);
+  const comparables = grupos.reduce((a, g) => a + g.filas.length, 0);
+  return (
+    <div className={cx(s.card)} style={{ padding: 14, display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 16 }}>Comparar precios ({marcados.length})</strong>
+        <span className={s.hint} style={{ margin: 0 }}>
+          El costo real de la última compra de cada uno: con IVA, percepciones y flete, igual que va a CoffitCost.
+        </span>
+        <div style={{ marginLeft: 'auto' }}><Btn small onClick={onLimpiar}>Dejar de comparar</Btn></div>
+      </div>
+      {comparables < 2 && (
+        <div className={s.hint} style={{ margin: 0 }}>
+          Tildá otro en la lista de abajo para compararlo. Por ejemplo: buscá «pategras» y tildá los que quieras.
+        </div>
+      )}
+      {grupos.length > 1 && (
+        <div className={s.hint} style={{ margin: 0 }}>Van separados: no se puede comparar un precio por kg con uno por litro o por unidad.</div>
+      )}
+      {grupos.map((g) => {
+        const barato = g.filas[0];
+        const caro = g.filas[g.filas.length - 1];
+        return (
+          <div key={g.unidad} style={{ display: 'grid', gap: 6 }}>
+            {g.filas.length > 1 && (
+              <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
+                {caro.dif > 0
+                  ? <>El más barato es <strong>{barato.f.nombre}</strong>: {money(barato.precio)} {POR[g.unidad]}. El más caro, <strong>{caro.f.nombre}</strong>, sale {money(caro.dif)} más ({num(caro.difPct, 1)} %).</>
+                  : <>Salen todos lo mismo: {money(barato.precio)} {POR[g.unidad]}.</>}
+              </div>
+            )}
+            <Table
+              cols={[
+                { h: 'Ingrediente' }, { h: 'Última compra' }, { h: 'Precio del envase', num: true },
+                { h: `Costo real ${POR[g.unidad]}`, num: true }, { h: 'Contra el más barato', num: true }, { h: '', cls: 'actions-col' },
+              ]}
+            >
+              {g.filas.map(({ f, precio, dif, difPct }) => {
+                const c = f.comprobante;
+                const dias = c ? diasDesde(c.fecha) : null;
+                return (
+                  <tr key={f.id}>
+                    <td>
+                      <strong>{f.nombre}</strong>
+                      {f.marca && <div className={s.hint} style={{ margin: 0 }}>{f.marca}</div>}
+                    </td>
+                    <td>
+                      {c?.proveedor ?? '—'}
+                      {c && (
+                        <div className={s.hint} style={{ margin: 0, ...(dias > DIAS_PRECIO_VIEJO ? { color: 'var(--crm-color-warning)', fontWeight: 600 } : {}) }}>
+                          {fmtFecha(c.fecha)} · {dias <= 0 ? 'hoy' : `hace ${dias} día${dias === 1 ? '' : 's'}`}
+                          {dias > DIAS_PRECIO_VIEJO && ': puede haber cambiado'}
+                        </div>
+                      )}
+                    </td>
+                    <td className={s.num}>{money(f.costoBase)}<span className={s.muted}>{f.tipo === 'granel' ? ' /kg' : ' /u.'}</span></td>
+                    <td className={s.num}><strong style={{ fontSize: 16 }}>{money(precio)}</strong></td>
+                    <td className={s.num}>
+                      {dif === 0 ? <Pill pill="est-recibida" label="Más barato" /> : (
+                        <>
+                          +{money(dif)}
+                          <div className={s.hint} style={{ margin: 0 }}>+{num(difPct, 1)} %</div>
+                        </>
+                      )}
+                    </td>
+                    <td className={s['actions-col']}><Btn small onClick={() => onQuitar(f.id)}>Quitar</Btn></td>
+                  </tr>
+                );
+              })}
+            </Table>
+          </div>
+        );
+      })}
+      {sinDato.length > 0 && (
+        <div className={s.hint} style={{ margin: 0, display: 'grid', gap: 4 }}>
+          {sinDato.map(({ f, motivo }) => (
+            <div key={f.id}>
+              No se puede comparar <strong>{f.nombre}</strong>: {motivo}. <Btn small onClick={() => onQuitar(f.id)}>Quitar</Btn>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CoffitIngredientes() {
   const { store, toast } = useProductos();
   const { data, loading, error, reload } = useResource('coffit-ingredientes', () => httpClient.get('/cafeteria/ingredientes'));
@@ -437,6 +520,15 @@ export function CoffitIngredientes() {
     return c;
   }, [estadoDe]);
   const conAviso = (data ?? []).filter((f) => f.aConfirmar?.length || f.costoBase == null).length;
+  /* Los tildados para comparar, en el orden en que se marcaron; quedan aunque la búsqueda cambie. */
+  const [marcados, setMarcados] = useState([]);
+  const filasMarcadas = useMemo(() => {
+    const porId = new Map((data ?? []).map((f) => [f.id, f]));
+    return marcados.map((id) => porId.get(id)).filter(Boolean);
+  }, [data, marcados]);
+  const marcar = (id) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
+  /* «Comparar los que se ven»: con una búsqueda que deja pocos (los pategras), se tildan de una. */
+  const sinMarcarVisibles = q.trim() && filas.length <= 30 ? filas.filter((f) => !marcados.includes(f.id)) : [];
 
   const quitar = async (f) => {
     if (quitando !== f.id) { setQuitando(f.id); return; }
@@ -486,6 +578,11 @@ export function CoffitIngredientes() {
             ))}
           </select>
         )}
+        {filas.length >= 2 && sinMarcarVisibles.length > 0 && (
+          <Btn small onClick={() => setMarcados((m) => [...m, ...sinMarcarVisibles.map((f) => f.id)])}>
+            Comparar {sinMarcarVisibles.length === filas.length ? `los ${filas.length}` : `los otros ${sinMarcarVisibles.length}`} que se ven
+          </Btn>
+        )}
         {conAviso > 0 && <span className={s.hint} style={{ margin: 0, color: 'var(--crm-color-warning)', fontWeight: 600 }}>{conAviso} con aviso</span>}
         <div style={{ marginLeft: 'auto' }}>
           {!form && <Btn variant="btn-primary" small onClick={() => setForm('nuevo')}>+ Agregar ingrediente</Btn>}
@@ -500,13 +597,19 @@ export function CoffitIngredientes() {
           onCancelar={() => setForm(null)}
         />
       )}
+      {filasMarcadas.length > 0 && (
+        <ComparadorIngredientes marcados={filasMarcadas} onQuitar={marcar} onLimpiar={() => setMarcados([])} />
+      )}
       {error && <div className={cx(s.callout, s.warn)}>No se pudieron cargar los ingredientes: {error}</div>}
       <Table
-        cols={[{ h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo real (va a CoffitCost)', num: true }, { h: 'En CoffitCost' }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
+        cols={[{ h: 'Comparar' }, { h: 'Ingrediente' }, { h: 'Costo del envase', num: true }, { h: 'Costo real (va a CoffitCost)', num: true }, { h: 'En CoffitCost' }, { h: 'De dónde sale' }, { h: '', cls: 'actions-col' }]}
         empty={loading ? 'Cargando…' : filtroEstado ? 'Ningún ingrediente con ese estado.' : 'Todavía no hay ingredientes: «+ Agregar ingrediente» para el primero.'}
       >
         {filas.map((f) => (
           <tr key={f.id}>
+            <td style={{ textAlign: 'center' }}>
+              <input type="checkbox" checked={marcados.includes(f.id)} onChange={() => marcar(f.id)} aria-label={`Comparar ${f.nombre}`} />
+            </td>
             <td>
               <strong>{f.nombre}</strong>
               <div className={s.hint} style={{ margin: 0 }}>
