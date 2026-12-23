@@ -133,7 +133,7 @@ export function ResumenPanel() {
 
           <div className={s['section-title']}>Por mes</div>
           <Table cols={[{ h: 'Mes' }, { h: 'Total', num: true }, { h: 'Evolución' }]} empty="Sin datos.">
-            {r.porMes.map((m) => (
+            {r.porMes.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((m) => (
               <tr key={m.mes}>
                 <td>{mesCorto(m.mes)}</td>
                 <td className={s.num}><strong>{money(m.total)}</strong></td>

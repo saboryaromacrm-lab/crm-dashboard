@@ -109,7 +109,7 @@ function FotosFinDeMes({ sucursalId }) {
             { h: 'Foto del' }, { h: 'Detalle' },
           ]}
         >
-          {meses.map((m) => (
+          {meses.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((m) => (
             <tr key={m.mes}>
               <td>{nombreMes(m.mes)}</td>
               <td className={cx(s.num, s.mono)}>{money(m.valor)}</td>

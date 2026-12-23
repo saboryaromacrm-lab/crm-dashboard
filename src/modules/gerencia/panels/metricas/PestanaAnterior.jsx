@@ -110,7 +110,7 @@ function SubirArchivo({ sucursales, sucursalId, onGuardado }) {
           ) : (
             <>
               <Table cols={[{ h: 'Mes' }, { h: 'Días con venta', num: true }, { h: 'Comprobantes', num: true }, { h: 'Monto (con IVA)', num: true }, { h: 'Costo (con IVA)', num: true }]}>
-                {archivo.meses.map((m) => (
+                {archivo.meses.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((m) => (
                   <tr key={m.mes}>
                     <td>{nombreMes(m.mes)}</td>
                     <td className={s.num}>{num(m.diasVenta, 0)}</td>
@@ -175,7 +175,7 @@ function Comparacion({ d, onQuitar }) {
           { h: 'Mes' }, { h: 'Días con venta', num: true }, { h: 'Tickets', num: true }, { h: 'Venta (con IVA)', num: true },
           { h: 'Ticket promedio', num: true }, { h: 'Venta por día', num: true }, { h: 'Renta', num: true }, { h: 'Markup', num: true }, { h: '' },
         ]}>
-          {d.meses.map((m) => (
+          {d.meses.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((m) => (
             <tr key={m.mes}>
               <td>
                 <div style={{ fontWeight: 600 }}>{nombreMes(m.mes)}</div>

@@ -207,7 +207,7 @@ export function PestanaIva({ qs, version }) {
             { h: 'Mes' }, { h: 'Ventas facturadas', num: true }, { h: '% fact.', num: true }, { h: 'Compras con factura', num: true }, { h: '% fact.', num: true },
             { h: 'Débito', num: true }, { h: 'Crédito + perc.', num: true }, { h: 'A favor anterior', num: true }, { h: 'A pagar', num: true }, { h: 'Queda a favor', num: true },
           ]}>
-            {d.meses.map((m) => (
+            {d.meses.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((m) => (
               <tr key={m.mes}>
                 <td>{nombreMes(m.mes)}</td>
                 <td className={s.num}>{money(m.ventasFacturadas)}</td>

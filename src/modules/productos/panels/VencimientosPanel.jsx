@@ -1504,7 +1504,7 @@ function TabReportes() {
         <div>
           <h3 className={s['card-title']}>Historial mensual</h3>
           <Table cols={[{ h: 'Mes' }, { h: 'Reg.', num: true }, { h: 'Estimada', num: true }, { h: 'Real', num: true }]} empty="Sin meses cerrados.">
-            {rep.historial.map((x) => (
+            {rep.historial.slice().sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((x) => (
               <tr key={x.mes}>
                 <td className={s.mono}>{x.mes}</td>
                 <td className={s.num}>{x.registros}</td>
