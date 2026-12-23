@@ -29,6 +29,8 @@ const diaCorto = (d) => {
   const f = new Date(`${d}T12:00:00`);
   return f.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' });
 };
+/** Hoy va marcado: el día todavía no terminó. */
+const etiquetaDia = (d) => (d === hoy() ? `hoy ${diaCorto(d)} · va en curso` : diaCorto(d));
 
 export function VentasX3({ x3 }) {
   const { store } = useProductos();
@@ -176,9 +178,10 @@ export function VentasX3({ x3 }) {
             <div>
               <div className={s['section-title']}>Día por día</div>
               <Table cols={[{ h: 'Día' }, { h: 'Tickets', num: true }, { h: 'Unidades', num: true }, { h: 'Vendido con IVA', num: true }, { h: '' }]} movil="tabla">
-                {data.dias.map((d) => (
+                {/* De más nuevo a más viejo (pedido de Lucas 23/12: «siempre acomodame de más nuevo a más viejo»). */}
+                {[...data.dias].sort((a, b) => b.dia.localeCompare(a.dia)).map((d) => (
                   <tr key={d.dia}>
-                    <td>{diaCorto(d.dia)}</td>
+                    <td>{etiquetaDia(d.dia)}</td>
                     <td className={s.num}>{num(d.tickets, 0)}</td>
                     <td className={s.num}>{num(d.unidades, 0)}</td>
                     <td className={s.num}>{money(d.total)}</td>
@@ -309,6 +312,16 @@ function ParticipacionX3({ p, nombre }) {
     return [...g.values()].map((x) => ({ ...x, etiqueta: `semana del ${fechaCorta(x.dia)}`, porcVenta: porcDe(x.lista, x.total), porcProductos: porcDe(x.lista, x.productos) }));
   }, [p.serie, porSemana]);
   const maxPorc = Math.max(0.0001, ...filas.map((x) => x.porcVenta ?? 0));
+  /* 23/12, Lucas: «no entiendo ese cuadro, y siempre acomodame de más nuevo a
+   * más viejo». Los días de antes de la primera venta con la X3 son todos 0 y
+   * tapaban lo que importa: van juntos en una línea, y se pueden abrir. */
+  const [verPrevios, setVerPrevios] = useState(false);
+  const inicio = filas.findIndex((x) => x.lista !== 0);
+  const previos = inicio > 0 ? filas.slice(0, inicio) : [];
+  const conX3 = inicio >= 0 ? filas.slice(inicio) : [];
+  const visibles = [...(verPrevios || inicio < 0 ? filas : conX3)].reverse();
+  /* El ejemplo para leer la tabla: el último día terminado con ventas X3. */
+  const ejemplo = [...conX3].reverse().find((x) => porSemana || x.dia !== hoy()) ?? conX3[conX3.length - 1];
   const dif = p.porcVenta != null && ant?.porcVenta != null ? p.porcVenta - ant.porcVenta : null;
   const veredicto = dif == null
     ? (ant && ant.total > 0 ? `En el período anterior (${fechaCorta(ant.desde)} al ${fechaCorta(ant.hasta)}) no hubo ventas con la ${nombre}.` : null)
@@ -334,17 +347,36 @@ function ParticipacionX3({ p, nombre }) {
         />
       </div>
       {veredicto && <div className={s.hint} style={{ marginTop: 6 }}>{veredicto}</div>}
+      {ejemplo && (
+        <div className={`${s.callout} ${s.info}`} style={{ margin: '8px 0' }}>
+          <strong>Cómo se lee, con el {ejemplo.etiqueta}:</strong> el negocio vendió <strong>{money(ejemplo.total)}</strong> en total.
+          {' '}De eso, <strong>{money(ejemplo.lista)}</strong> se cobró con el precio X3: el <strong>{pct2(ejemplo.porcVenta)}</strong> de la venta.
+          {ejemplo.productos > 0 && (
+            <>
+              {' '}De los productos que están en la X3 se vendieron <strong>{money(ejemplo.productos)}</strong>;
+              {' '}el <strong>{pct2(ejemplo.porcProductos)}</strong> salió con el precio X3 y el resto a precio de góndola
+              (el cliente llevó menos de 3, o en la caja no se tocó «Aplicar X3»).
+            </>
+          )}
+        </div>
+      )}
+      {previos.length > 0 && (
+        <div className={s.hint} style={{ margin: '0 0 6px' }}>
+          Del {fechaCorta(previos[0].dia)} al {fechaCorta(previos[previos.length - 1].dia)} no hubo ventas con la X3
+          {' '}<Btn small onClick={() => setVerPrevios((v) => !v)}>{verPrevios ? 'Ocultar esos días' : 'Ver esos días'}</Btn>
+        </div>
+      )}
       {filas.length > 0 && (
         <Table
           cols={[
-            { h: porSemana ? 'Semana' : 'Día' }, { h: 'Venta total', num: true }, { h: `Con la ${nombre}`, num: true },
-            { h: '% de la venta', num: true }, { h: '' }, { h: 'Productos de la X3', num: true }, { h: '% de esos con X3', num: true },
+            { h: porSemana ? 'Semana' : 'Día' }, { h: 'Venta total del negocio', num: true }, { h: 'Cobrado con la X3', num: true },
+            { h: '% de la venta total', num: true }, { h: '' }, { h: 'Vendido de productos de la X3 (con o sin X3)', num: true }, { h: '% que salió con X3', num: true },
           ]}
           movil="tabla"
         >
-          {filas.map((x) => (
+          {visibles.map((x) => (
             <tr key={x.dia}>
-              <td style={{ whiteSpace: 'nowrap' }}>{x.etiqueta}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{porSemana ? x.etiqueta : etiquetaDia(x.dia)}</td>
               <td className={s.num}>{money(x.total)}</td>
               <td className={s.num}>{money(x.lista)}</td>
               <td className={s.num}>{x.porcVenta == null ? '—' : pct2(x.porcVenta)}</td>
