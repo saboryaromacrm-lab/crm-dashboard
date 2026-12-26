@@ -8,6 +8,7 @@ import {
   Btn, EcheqsDeFactura, FilaTilde, ModalShell, cajaTildes, diasCalendario, echeqsDeFactura, hace, money, fmtFecha, s,
 } from '../ui.jsx';
 import { DatosParaElBanco } from './EcheqsModals.jsx';
+import { facturaMasVieja } from '../../domain/fechaCobro.js';
 import { AvisoSegundaConfirmacion, textoBoton, useSegundaConfirmacion } from '@modules/gastos/components/segundaConfirmacion.jsx';
 import { DEPOSITO_SIN_PEDIR, QueLoDeposite, faltaParaPedir, pedirDeposito } from '@modules/depositos/components/QueLoDeposite.jsx';
 import { CuentaPropiaSelect, cuentaDelPago, negocioDe, nombreCuentaElegida, useCuentasPropias } from '@shared/components/CuentaPropiaSelect.jsx';
@@ -58,6 +59,10 @@ const CAMBIO = 'cambio';
  * debita en la fecha de cobro—, así que no es un pago. Se abre el echeq con lo
  * tildado y nace cubriendo esas facturas; el pago se registra al cobrarlo. Al
  * elegirlo se ven el CUIT y el correo del proveedor que pide el home banking.
+ * Elegir «Echeq» como medio real lleva al mismo lugar (26/12/2026, pedido del
+ * dueño: tiene que estar en Proveedores › Echeqs): registrado como pago, daba
+ * por salida hoy la plata que el banco debita en 30 días. Solo con gastos,
+ * fletes o NC tildados queda como pago: un echeq de la cartera no los cubre.
  *
  * LA FACTURA QUE YA TIENE ECHEQ (7/11/2026, pedido del dueño: «le pago por
  * echeq a dos días, no llego a generarlo y le transfiero»). Cada factura dice
@@ -103,6 +108,8 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const [cuentaId, setCuentaId] = useState('');
   const [formas, setFormas] = useState([PARTE_VACIA]);
   const [fecha, setFecha] = useState(hoyISO());
+  /* La fecha de cobro del echeq si se cambió la de la ficha: viaja a la ventana del echeq. */
+  const [fechaCobro, setFechaCobro] = useState('');
   const [concepto, setConcepto] = useState('');
   const [referencia, setReferencia] = useState('');
   const [cambioPor, setCambioPor] = useState('');
@@ -324,6 +331,10 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
   const pagar = () => conf.clic(validar, (confirmarDuplicado) => pagarDirecto(confirmarDuplicado));
 
   /* El echeq cubre facturas de mercadería; los fletes se descuentan con un pago. */
+  const elegirMedio = (m) => {
+    const loCubreUnEcheq = !elegidos.some((d) => d.tipo === 'gasto') && !fletesElegidos.length && !notasElegidas.length;
+    if (m === 'echeq' && loCubreUnEcheq) setModo('echeq'); else setMedio(m);
+  };
   const hacerEcheq = () => {
     if (elegidos.some((d) => d.tipo === 'gasto')) { toast('Un echeq cubre facturas de mercadería: los gastos se pagan con otro medio.', 'err'); return; }
     if (fletesElegidos.length) { toast('Los fletes se descuentan con un pago: destildalos para pagar con echeq.', 'err'); return; }
@@ -332,6 +343,8 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       pagoDe: {
         proveedorId: proveedor.id,
         comprobanteIds: elegidos.map((d) => d.docId),
+        desde: facturaMasVieja(elegidos),
+        fechaVenc: fechaCobro || undefined,
         /* Sin facturas tildadas, lo escrito acá (va a cuenta). */
         ...(elegidos.length ? {} : { importe: r2(importeLibre) }),
       },
@@ -779,7 +792,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
         </div>
         {quien !== 'todo' && <div className={s.field}>
           <label>¿Cómo salió la plata?</label>
-          <select value={modo} onChange={(e) => setModo(e.target.value)}>
+          <select value={modo} onChange={(e) => { setModo(e.target.value); setFechaCobro(''); }}>
             <option value="simple">Un solo medio</option>
             <option value="mixto">Mixto (se partió en varios medios)</option>
             <option value="echeq">Con un echeq (se debita después)</option>
@@ -789,7 +802,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
               <div className={s.hint} style={{ margin: '6px 0 0' }}>
                 Hoy no sale plata: se hace el echeq{elegidos.length ? ' cubriendo lo tildado' : ' (a cuenta)'} y el pago se registra cuando el banco lo debita.
               </div>
-              <DatosParaElBanco prov={ficha} desde={hoyISO()} />
+              <DatosParaElBanco prov={ficha} desde={hoyISO()} facturas={elegidos} onCobro={setFechaCobro} />
             </>
           )}
         </div>}
@@ -797,7 +810,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
           <>
             {quien !== 'todo' && <div className={s.field}>
               <label>Medio real</label>
-              <select value={medio} onChange={(e) => setMedio(e.target.value)}>
+              <select value={medio} onChange={(e) => elegirMedio(e.target.value)}>
                 {Object.entries(MEDIOS_PAGO_REAL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 <option value={CAMBIO}>Efectivo por transferencia</option>
                 <option value="pago_coffit">Lo pagó Coffit (con su plata)</option>
@@ -809,7 +822,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
                   Coffit se pregunta aparte quién paga esa parte.
                 </div>
               )}
-              {medio === 'echeq' && <DatosParaElBanco prov={ficha} desde={fecha} />}
+              {medio === 'echeq' && <DatosParaElBanco prov={ficha} desde={fecha} facturas={elegidos} />}
             </div>}
             {quien !== 'todo' && medio === 'transferencia' && (
               <div className={s.field}>
@@ -841,7 +854,7 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
       {modo === 'mixto' && quien !== 'todo' && (
         <>
           <PartesPago formas={formas} setFormas={setFormas} total={importe} />
-          {parteEcheq && <DatosParaElBanco prov={ficha} desde={parteEcheq.fecha || fecha} />}
+          {parteEcheq && <DatosParaElBanco prov={ficha} desde={parteEcheq.fecha || fecha} facturas={elegidos} />}
         </>
       )}
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { errorMsg, provApi } from '../services/proveedores.api.js';
@@ -44,6 +44,18 @@ const puntito = (color) => (
   <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: color, marginRight: 4, flex: 'none' }} />
 );
 
+/**
+ * TOCAR UN RENGLÓN DEL RESUMEN Y VER CUÁLES SON (26/12/2026, pedido del dueño).
+ * `base`: el filtro de la cartera donde están los de cada clase; de ahí se
+ * muestran solo los de los días tocados (un día, o los del mes entero).
+ */
+const CLASES = {
+  hecho: { base: 'activos', estados: ['emitido', 'entregado'], uno: 'hecho', varios: 'hechos' },
+  pendiente: { base: 'pendientes', estados: ['pendiente'], uno: 'pendiente de confirmar', varios: 'pendientes de confirmar' },
+  cobrado: { base: 'cobrados', estados: ['cobrado'], uno: 'ya debitado', varios: 'ya debitados' },
+};
+const diaCorto = (dia) => `${new Date(`${dia}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short' })} ${dia.slice(8)}/${dia.slice(5, 7)}`;
+
 /** Cuándo, contado desde hoy: «hoy», «en 3 días» o lo atrasado, según la clase del renglón. */
 function cuandoDebita({ dia, clase }) {
   if (clase === 'cobrado') return 'ya debitado';
@@ -58,27 +70,34 @@ function cuandoDebita({ dia, clase }) {
  * EL MES DÍA POR DÍA (10/11/2026, pedido del dueño: «en cuántos días se cobraría
  * ese monto, como un resumen del mes, así veo cuáles faltan pagar»): cada día
  * de débito con cuánto sale, en cuántos días, y lo que ya se debitó este mes.
+ * Cada renglón es un botón: filtra la lista de abajo con los de ese día.
  */
-function DiasDelMes({ dias }) {
+function DiasDelMes({ dias, elegido, onElegir }) {
   if (!dias?.length) return null;
   const color = { hecho: COLOR_HECHOS, pendiente: COLOR_PENDIENTES, cobrado: COLOR_COBRADOS };
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto auto', columnGap: 12, rowGap: 2, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto auto', columnGap: 12, rowGap: 0, margin: '0 -6px', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
       {dias.map((d) => {
+        const clave = `${d.dia}-${d.clase}`;
         const atrasado = d.clase !== 'cobrado' && diasEntre(new Date(), `${d.dia}T12:00:00`) < 0;
         const tono = d.clase === 'cobrado' ? { color: COLOR_COBRADOS } : atrasado ? { color: 'var(--crm-color-danger)' } : undefined;
         return (
-          <div key={`${d.dia}-${d.clase}`} style={{ display: 'contents' }}>
+          <button
+            key={clave} type="button" className={s.filtroClic} aria-pressed={elegido === clave}
+            title={elegido === clave ? 'Volver a ver todos' : 'Ver cuáles son'}
+            onClick={() => onElegir({ clave, clase: d.clase, dias: [d.dia], cuando: diaCorto(d.dia) })}
+            style={{ display: 'grid', gridTemplateColumns: 'subgrid', gridColumn: '1 / -1', alignItems: 'center', padding: '3px 6px' }}
+          >
             <span style={{ display: 'flex', alignItems: 'center', ...tono }}>
               {puntito(color[d.clase])}
-              {new Date(`${d.dia}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short' })} {d.dia.slice(8)}/{d.dia.slice(5, 7)}
+              {diaCorto(d.dia)}
             </span>
             <span style={tono}>{cuandoDebita(d)}</span>
             <span className={s.hint} style={{ margin: 0 }}>
               {cuantos(d.n, d.clase === 'pendiente' ? 'pendiente' : 'echeq', d.clase === 'pendiente' ? 'pendientes' : 'echeqs')}
             </span>
             <span style={{ textAlign: 'right', ...tono, ...(d.clase === 'cobrado' && { textDecoration: 'line-through' }) }}>{money(d.monto)}</span>
-          </div>
+          </button>
         );
       })}
     </div>
@@ -90,7 +109,7 @@ function DiasDelMes({ dias }) {
  * mes, con una barra que separa los hechos de los pendientes de confirmar. El
  * mes actual y el siguiente siempre a la vista; los que vienen, en un desplegable.
  */
-function ComprometidoPorMes({ porMes = [] }) {
+function ComprometidoPorMes({ porMes = [], elegido, onElegir }) {
   const [abierto, setAbierto] = useState(false);
   const hoy = new Date();
   const actual = mesDe(hoy);
@@ -99,6 +118,21 @@ function ComprometidoPorMes({ porMes = [] }) {
   const fijos = [actual, siguiente].map((m) => porMes.find((x) => x.mes === m) ?? vacio(m));
   const despues = porMes.filter((x) => x.mes > siguiente);
   const tope = Math.max(1, ...porMes.map((x) => x.hechos.monto + x.pendientes.monto));
+
+  /* Los totales del mes también filtran: todos los de esa clase, de todos sus días. */
+  const totalClic = (x, clase, texto) => {
+    const clave = `${x.mes}-${clase}`;
+    return (
+      <button
+        key={clave} type="button" className={s.filtroClic} aria-pressed={elegido === clave}
+        title={elegido === clave ? 'Volver a ver todos' : 'Ver cuáles son'}
+        onClick={() => onElegir({ clave, clase, dias: x.dias.filter((d) => d.clase === clase).map((d) => d.dia), cuando: nombreMes(x.mes) })}
+        style={{ padding: '1px 6px', textDecoration: 'underline dotted', textUnderlineOffset: 3 }}
+      >
+        {texto}
+      </button>
+    );
+  };
 
   const fila = (x) => {
     const total = x.hechos.monto + x.pendientes.monto;
@@ -112,17 +146,14 @@ function ComprometidoPorMes({ porMes = [] }) {
           <div style={{ width: `${(x.hechos.monto / tope) * 100}%`, background: COLOR_HECHOS }} />
           <div style={{ width: `${(x.pendientes.monto / tope) * 100}%`, background: COLOR_PENDIENTES }} />
         </div>
-        <div className={s.hint} style={{ margin: 0 }}>
-          {total
-            ? [
-              x.hechos.n > 0 && `${cuantos(x.hechos.n, 'hecho', 'hechos')} · ${money(x.hechos.monto)}`,
-              x.pendientes.n > 0 && `${cuantos(x.pendientes.n, 'pendiente de confirmar', 'pendientes de confirmar')} · ${money(x.pendientes.monto)}`,
-            ].filter(Boolean).join(' — ')
-            : 'Nada para debitar.'}
-          {x.atrasados > 0 && ` — incluye ${cuantos(x.atrasados, 'echeq', 'echeqs')} de meses anteriores sin debitar`}
-          {x.cobrados?.n > 0 && ` — ya se ${x.cobrados.n === 1 ? 'debitó 1' : `debitaron ${x.cobrados.n}`} · ${money(x.cobrados.monto)}`}
+        <div className={s.hint} style={{ margin: '0 -6px', display: 'flex', flexWrap: 'wrap', gap: '2px 8px' }}>
+          {!total && <span style={{ padding: '1px 6px' }}>Nada para debitar.</span>}
+          {x.hechos.n > 0 && totalClic(x, 'hecho', `${cuantos(x.hechos.n, 'hecho', 'hechos')} · ${money(x.hechos.monto)}`)}
+          {x.pendientes.n > 0 && totalClic(x, 'pendiente', `${cuantos(x.pendientes.n, 'pendiente de confirmar', 'pendientes de confirmar')} · ${money(x.pendientes.monto)}`)}
+          {x.cobrados?.n > 0 && totalClic(x, 'cobrado', `ya se ${x.cobrados.n === 1 ? 'debitó 1' : `debitaron ${x.cobrados.n}`} · ${money(x.cobrados.monto)}`)}
+          {x.atrasados > 0 && <span style={{ padding: '1px 6px' }}>incluye {cuantos(x.atrasados, 'echeq', 'echeqs')} de meses anteriores sin debitar</span>}
         </div>
-        <DiasDelMes dias={x.dias} />
+        <DiasDelMes dias={x.dias} elegido={elegido} onElegir={onElegir} />
       </div>
     );
   };
@@ -165,12 +196,30 @@ export function EcheqsPanel() {
   const { openModal, toast, recargarContadores } = useProveedores();
   const [filtro, setFiltro] = useState('activos');
   const [buscar, setBuscar] = useState('');
-  const { data, reload } = useResource(
-    `echeqs:${filtro}:${buscar}`,
+  /* Lo tocado en «Comprometido por mes»: { clave, clase, dias, cuando } o null. */
+  const [corte, setCorte] = useState(null);
+  const listaRef = useRef(null);
+  const base = corte ? CLASES[corte.clase].base : filtro;
+  const { data, loading, reload } = useResource(
+    `echeqs:${base}:${buscar}`,
     /* Arriba el próximo a debitarse; los que ya pasaron su fecha, al final (4/11/2026, pedido del dueño). */
-    () => provApi.echeqs({ filtro, buscar: buscar || undefined, orden: 'proximos' }),
+    () => provApi.echeqs({ filtro: base, buscar: buscar || undefined, orden: 'proximos' }),
   );
   const { data: stats, reload: reloadStats } = useResource('echeqs-stats', provApi.statsEcheqs);
+
+  const filas = useMemo(() => {
+    const todas = data?.filas ?? [];
+    if (!corte) return todas;
+    return todas.filter((e) => CLASES[corte.clase].estados.includes(e.estado) && corte.dias.includes(isoDate(e.fechaVenc)));
+  }, [data, corte]);
+  /* Tocar el mismo renglón otra vez lo suelta. */
+  const elegirCorte = (c) => {
+    if (corte?.clave === c.clave) { setCorte(null); return; }
+    setCorte(c);
+    setBuscar('');
+    listaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const elegirFiltro = (k) => { setFiltro(k); setCorte(null); };
 
   const refrescar = () => { reload(); reloadStats(); recargarContadores(); };
   const abriendoPago = useRef(false);
@@ -223,11 +272,11 @@ export function EcheqsPanel() {
         <Stat label="Vencidos sin debitar" value={`${stats?.vencidos?.n ?? 0} · ${money(stats?.vencidos?.monto ?? 0)}`} accent={stats?.vencidos?.n ? 'accent-red' : undefined} />
         <Stat label="Debitan en 3 días" value={`${stats?.prox3?.n ?? 0} · ${money(stats?.prox3?.monto ?? 0)}`} accent={stats?.prox3?.n ? 'accent-amber' : undefined} />
       </div>
-      {stats && <ComprometidoPorMes porMes={stats.porMes} />}
+      {stats && <ComprometidoPorMes porMes={stats.porMes} elegido={corte?.clave} onElegir={elegirCorte} />}
 
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+      <div ref={listaRef} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, scrollMarginTop: 80 }}>
         {FILTROS.map(([k, v]) => (
-          <Btn key={k} small variant={filtro === k ? 'btn-primary' : undefined} onClick={() => setFiltro(k)}>{v}</Btn>
+          <Btn key={k} small variant={!corte && filtro === k ? 'btn-primary' : undefined} onClick={() => elegirFiltro(k)}>{v}</Btn>
         ))}
         {/* Un solo buscador para escribir (4/11/2026, pedido del dueño: la lista de proveedores para
             elegir sobraba): encuentra por proveedor o a nombre de quien va, número, banco u observaciones. */}
@@ -238,11 +287,21 @@ export function EcheqsPanel() {
         />
       </div>
 
+      {corte && (
+        <div className={s.callout} role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span>
+            <strong>{corte.cuando}</strong>
+            {!loading && <>: {cuantos(filas.length, CLASES[corte.clase].uno, CLASES[corte.clase].varios)} · <strong>{money(filas.reduce((a, e) => a + e.importe, 0))}</strong></>}
+          </span>
+          <Btn small onClick={() => setCorte(null)}>Ver todos</Btn>
+        </div>
+      )}
+
       <Table cols={[
         { h: 'Número' }, { h: 'Banco' }, { h: 'A nombre de' }, { h: 'Debita' },
         { h: 'Importe', num: true }, { h: 'Cubre' }, { h: 'Estado' }, { h: 'Acciones' },
       ]}>
-        {(data?.filas ?? []).map((e) => {
+        {filas.map((e) => {
           const activo = e.estado === 'emitido' || e.estado === 'entregado';
           const pendiente = e.estado === 'pendiente';
           return (
@@ -297,7 +356,7 @@ export function EcheqsPanel() {
           );
         })}
       </Table>
-      {!(data?.filas ?? []).length && <div className={s['empty-state']}>Sin echeqs en este filtro.</div>}
+      {!filas.length && <div className={s['empty-state']}>{loading ? 'Cargando…' : 'Sin echeqs en este filtro.'}</div>}
     </div>
   );
 }

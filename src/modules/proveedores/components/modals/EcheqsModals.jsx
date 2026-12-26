@@ -1,28 +1,16 @@
 import { useRef, useState } from 'react';
 import { hoyISO } from '@modules/gastos/domain/constants.js';
-import { diasDe, sumarDias } from '@modules/gerencia/panels/metricas/formato.js';
 import { fmtFechaVenc } from '@modules/productos/domain/format.js';
 import { useProveedores } from '../../context/ProveedoresContext.jsx';
 import { useResource } from '../../hooks/useResource.js';
 import { provApi } from '../../services/proveedores.api.js';
+import { cobroSugerido, conPlazo, facturaMasVieja, plazoDe } from '../../domain/fechaCobro.js';
 import {
   Btn, EcheqsDeFactura, FilaTilde, ModalShell, Table, cajaTildes, echeqsDeFactura, fmtFecha, money, s,
 } from '../ui.jsx';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
-/**
- * LA CALCULADORA DE DÍAS (27/10/2026, pedido del dueño): emisión + plazo =
- * fecha de cobro. Cambiar la emisión o el plazo mueve el cobro; tocar el
- * cobro a mano recalcula el plazo. Así los tres siempre dicen lo mismo.
- */
-function conPlazo(f, patch) {
-  const n = { ...f, ...patch };
-  if (!n.fechaEmision) return n;
-  if ('fechaVenc' in patch) return { ...n, plazo: n.fechaVenc ? String(diasDe(n.fechaEmision, n.fechaVenc) - 1) : '' };
-  return n.plazo !== '' && Number(n.plazo) >= 0 ? { ...n, fechaVenc: sumarDias(n.fechaEmision, Number(n.plazo)) } : n;
-}
 
 /** Lo que el echeq cubre de cada factura tildada, en orden, hasta su importe y lo que le queda libre. */
 const repartir = (facturas, importe) => {
@@ -53,18 +41,25 @@ export function DatoCopiable({ etiqueta, valor, copiar = valor }) {
  * mano donde se elige pagar con echeq, donde se hace y donde se confirma.
  *
  * Con `desde` (25/11/2026, pedido del dueño) también la FECHA DE COBRO que pide
- * el banco: `desde` + los días de pago de la ficha, lista para copiar.
+ * el banco, lista para copiar: la factura más vieja de `facturas` + los días de
+ * pago de la ficha (26/12/2026, pedido del dueño: el plazo corre desde la
+ * factura). Sin facturas corre desde `desde`, el día en que se hace.
  *
  * Y SE PUEDE CAMBIAR (2/12/2026, pedido del dueño): arranca en la de la ficha y
  * se elige otra en el calendario; se copia la elegida y dice a cuántos días
  * queda. Solo ayuda a hacer el echeq en el banco: no se guarda con el pago.
  */
-export function DatosParaElBanco({ prov, desde }) {
-  const [elegida, setElegida] = useState('');
+export function DatosParaElBanco({ prov, desde, facturas, onCobro }) {
+  const [elegida, setElegidaAca] = useState('');
+  /* `onCobro`: quien después abre el echeq se lleva la fecha elegida acá. */
+  const setElegida = (v) => { setElegidaAca(v); onCobro?.(v); };
   if (!prov) return null;
-  const sugerida = desde && prov.diasPago > 0 ? sumarDias(desde, prov.diasPago) : '';
+  const factura = facturaMasVieja(facturas);
+  const base = factura || desde;
+  const { fecha: sugerida, vencio } = desde && prov.diasPago > 0
+    ? cobroSugerido(base, prov.diasPago, desde) : { fecha: '', vencio: '' };
   const cobro = elegida || sugerida;
-  const dias = desde && cobro ? diasDe(desde, cobro) - 1 : null;
+  const dias = desde && cobro ? plazoDe(base, cobro) : null;
   return (
     <div className={s.hint} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px', margin: '8px 0 0' }}>
       <DatoCopiable etiqueta="CUIT" valor={prov.cuit} copiar={String(prov.cuit ?? '').replace(/\D/g, '')} />
@@ -77,8 +72,9 @@ export function DatosParaElBanco({ prov, desde }) {
             onChange={(e) => setElegida(e.target.value)} style={{ width: 'auto' }}
           />
           {cobro && <CopiarFecha valor={fmtFechaVenc(cobro)} />}
-          {dias != null && <span>(a {dias} {dias === 1 ? 'día' : 'días'}{elegida && sugerida && elegida !== sugerida ? `; la ficha dice ${prov.diasPago}` : ''})</span>}
+          {dias != null && <span>(a {dias} {dias === 1 ? 'día' : 'días'}{factura ? ` de la factura del ${fmtFechaVenc(factura)}` : ''}{elegida && sugerida && elegida !== sugerida ? `; la ficha dice ${prov.diasPago}` : ''})</span>}
           {elegida && elegida !== sugerida && sugerida && <Btn small onClick={() => setElegida('')}>Volver a la de la ficha</Btn>}
+          {vencio && !elegida && <span>El plazo de la ficha ({prov.diasPago} días) venció el {fmtFechaVenc(vencio)}: va para el día en que se hace.</span>}
           {!sugerida && !elegida && <span>(plazo sin cargar en la ficha: elegila)</span>}
         </span>
       ) : <span>Plazo de pago: {prov.diasPago > 0 ? `${prov.diasPago} días` : <em>sin cargar en la ficha</em>}</span>}
@@ -129,19 +125,24 @@ export function EcheqModal({ echeq, pagoDe, onChange }) {
     importe: echeq ? String(echeq.importe) : pagoDe?.importe > 0 ? String(pagoDe.importe) : '',
     fechaEmision: echeq?.fechaEmision ? String(echeq.fechaEmision).slice(0, 10) : hoyISO(),
     obs: echeq?.obs ?? '',
+    /* La factura más vieja de las tildadas: desde ahí corre el plazo. */
+    desde: pagoDe?.desde ?? '',
+    cobroAMano: !!pagoDe?.fechaVenc,
     plazo: '',
-  }, provPago?.diasPago > 0
+  }, pagoDe?.fechaVenc ? { fechaVenc: pagoDe.fechaVenc } : provPago?.diasPago > 0
     ? { plazo: String(provPago.diasPago) }
     : { fechaVenc: echeq?.fechaVenc ? String(echeq.fechaVenc).slice(0, 10) : '' }));
   const [tildadas, setTildadas] = useState(() => new Set(pagoDe?.comprobanteIds ?? []));
   /* Mientras no se escriba, el importe es lo que suman las facturas tildadas (el de «Pagarle» sin facturas, ya viene escrito). */
   const [importeAMano, setImporteAMano] = useState(pagoDe?.importe > 0);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const setFecha = (k) => (e) => setF((x) => conPlazo(x, { [k]: e.target.value }));
+  const setFecha = (k) => (e) => setF((x) => conPlazo(
+    k === 'fechaEmision' ? x : { ...x, cobroAMano: k === 'fechaVenc' }, { [k]: e.target.value },
+  ));
   const prov = !editando && aProveedor ? proveedores.find((p) => p.id === Number(f.proveedorId)) : null;
   const elegirProveedor = (id) => {
     const p = proveedores.find((x) => x.id === Number(id));
-    setF((x) => conPlazo({ ...x, proveedorId: id }, p?.diasPago > 0 ? { plazo: String(p.diasPago) } : {}));
+    setF((x) => conPlazo({ ...x, proveedorId: id, desde: '', cobroAMano: false }, p?.diasPago > 0 ? { plazo: String(p.diasPago) } : {}));
     setTildadas(new Set());
     setImporteAMano(false);
   };
@@ -157,11 +158,16 @@ export function EcheqModal({ echeq, pagoDe, onChange }) {
   const importe = editando || importeAMano ? r2(f.importe) : sumaLibre;
   const reparto = repartir(elegidas.map((d) => ({ comprobanteId: d.docId, etiqueta: d.etiqueta, libre: d.libre })), importe);
   const sinFactura = r2(importe - reparto.reduce((a, x) => a + x.cubre, 0));
-  const alternar = (d) => setTildadas((xs) => {
-    const ys = new Set(xs);
+  const venceAntes = f.desde && f.fechaEmision && !f.cobroAMano && Number(f.plazo) > 0
+    ? cobroSugerido(f.desde, Number(f.plazo), f.fechaEmision).vencio : '';
+  const alternar = (d) => {
+    const ys = new Set(tildadas);
     if (!ys.delete(d.docId)) ys.add(d.docId);
-    return ys;
-  });
+    setTildadas(ys);
+    /* Otra factura más vieja mueve el cobro; la fecha elegida a mano se respeta. */
+    const desde = facturaMasVieja(facturas.filter((x) => ys.has(x.docId)));
+    setF((x) => conPlazo({ ...x, desde }, x.cobroAMano ? { fechaVenc: x.fechaVenc } : {}));
+  };
 
   const guardar = async () => {
     if (!editando && aProveedor && !f.proveedorId) { toast('Elegí el proveedor.', 'err'); return; }
@@ -296,6 +302,12 @@ export function EcheqModal({ echeq, pagoDe, onChange }) {
         <div className={s.field}>
           <label>Plazo (días)</label>
           <input type="number" min="0" step="1" value={f.plazo} onChange={setFecha('plazo')} placeholder="Ej.: 15" />
+          {!editando && (
+            <div className={s.hint} style={{ margin: '6px 0 0' }}>
+              {f.desde ? `Desde la factura del ${fmtFechaVenc(f.desde)}` : 'Desde la emisión'}
+              {venceAntes && `: se cumplió el ${fmtFechaVenc(venceAntes)}, va para el día en que se hace`}
+            </div>
+          )}
         </div>
         <div className={s.field}>
           <label>Fecha de cobro</label>
