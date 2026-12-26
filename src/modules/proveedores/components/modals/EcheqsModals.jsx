@@ -11,6 +11,8 @@ import {
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+/** Menos de esto no queda como deuda: la factura se da por paga (la regla la aplica la API, `pagos/redondeo.ts`). */
+const TOPE_REDONDEO = 10;
 
 /** Lo que el echeq cubre de cada factura tildada, en orden, hasta su importe y lo que le queda libre. */
 const repartir = (facturas, importe) => {
@@ -359,7 +361,7 @@ export function ConfirmarEcheqModal({ echeq, onChange }) {
     const res = await act(provApi.confirmarEcheq(echeq.id, {
       numero: f.numero.trim(), banco: f.banco.trim(), importe,
       fechaEmision: f.fechaEmision || undefined, fechaVenc: f.fechaVenc, obs: f.obs.trim(),
-    }), resto > 0.009 ? 'Echeq confirmado. El resto quedó en Cuentas corrientes.' : 'Echeq confirmado.');
+    }), resto >= TOPE_REDONDEO ? 'Echeq confirmado. El resto quedó en Cuentas corrientes.' : 'Echeq confirmado.');
     enviando.current = false;
     if (res) onChange?.();
   };
@@ -410,7 +412,10 @@ export function ConfirmarEcheqModal({ echeq, onChange }) {
         Queda en la cartera como <strong>emitido</strong>
         {importe > 0 && <> por <strong>{money(importe)}</strong></>}
         {f.fechaVenc && <>, se cobra el <strong>{fmtFecha(`${f.fechaVenc}T00:00:00`)}</strong></>}.
-        {resto > 0.009 && (
+        {resto > 0.009 && resto < TOPE_REDONDEO && (
+          <> Los <strong>{money(resto)}</strong> que faltan se toman como redondeo: la factura queda paga cuando el banco lo debite.</>
+        )}
+        {resto >= TOPE_REDONDEO && (
           <> Como es por menos, los <strong>{money(resto)}</strong> que faltan quedan como deuda en Cuentas corrientes.</>
         )}
       </div>

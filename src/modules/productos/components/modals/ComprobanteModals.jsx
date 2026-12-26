@@ -10,7 +10,7 @@ import { deOtraSucursal, esJefeSesion, pagoSeOfrece } from '../../domain/pagosAC
 import { emparejarPercepciones, tipoSegunNombre } from '../../domain/percepciones.js';
 import { contraLaOtraMitad, porcDistintoDeLaFicha } from '../../domain/otraMitad.js';
 import { dudasDelProducto, pesoDe } from '../../domain/parecidoPapel.js';
-import { kgPorUnidadDe, unidadesAlPeso, unidadesSugeridas, vieneAlPeso, yaEntraronSegunHistorial } from '../../domain/alPeso.js';
+import { kgPorUnidadDe, kilosDelPapel, unidadesAlPeso, unidadesSugeridas, vieneAlPeso, yaEntraronSegunHistorial } from '../../domain/alPeso.js';
 import { costoQueQueda, lecturasDelCosto } from '../../domain/descuentoPapel.js';
 import { bonifComplementaria, esPapelPorMitades, notaSinStock } from '../../domain/porMitades.js';
 import { preciosConIvaAdentro, sinIva } from '../../domain/ivaAdentro.js';
@@ -2108,8 +2108,9 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
   const campoKgPapel = (it, i, prod) => {
     if (!prod || prod.tipo === 'granel' || it.modo === 'peso') return null;
     if (!deCoffit(it) && !(Number(it.kgPapel) > 0)) return null;
-    const kg = Number(it.kgPapel) || 0;
     const r = calcRow(it);
+    const kg = kilosDelPapel(it.kgPapel, r.cantidadTotal);
+    const enGramos = kg > 0 && kg !== Number(it.kgPapel);
     const porPieza = kg > 0 && r.cantidadTotal > 0 ? kg / r.cantidadTotal : 0;
     return (
       <label className={s.iaCampo} title="Si el papel trae una columna de kilos (fiambres, hormas): con ella Coffit saca el costo del kilo real">
@@ -2121,6 +2122,7 @@ function ComprobanteFormInner({ proveedorId, tipo: tipoInit, lectura, remito }) 
           />
           {porPieza > 0 && (
             <span className={s.muted}>
+              {enGramos && <strong>Son gramos: se toman {num(kg, 3)} kg · </strong>}
               {num(porPieza, 3)} kg c/u · {money((r.costoUnitario * (1 - (Number(it.descuento) || 0) / 100)) / porPieza)}/kg sin IVA
             </span>
           )}

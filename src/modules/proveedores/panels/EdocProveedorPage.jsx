@@ -782,7 +782,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
               <td className={s.num}>{m.haber > 0 ? money(m.haber) : ''}</td>
               <td className={s.num}>{money(m.acumulado ?? 0)}</td>
               <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                {esAjuste && esJefe && <Btn small onClick={() => borrarAjuste(m)}>×</Btn>}
+                {esAjuste && !m.redondeo && esJefe && <Btn small onClick={() => borrarAjuste(m)}>×</Btn>}
                 {/* Ver el echeq (22/12/2026): número, banco, fecha de cobro y estado, en una ventana. */}
                 {conMedioEcheq(m) && (
                   <Btn small onClick={() => setVerEcheq(m)}>

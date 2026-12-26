@@ -19,7 +19,9 @@ import { useProductos } from '../context/ProductosContext.jsx';
 import { useResource } from '@modules/gastos/hooks/useResource.js';
 import { money, num, fmtFecha } from '../domain/format.js';
 import { kgPorUnidadDe } from '../domain/alPeso.js';
+import { SE_ARREGLA_ACA } from '../domain/arreglarRechazo.js';
 import { compararIngredientes, convertirCosto } from '../domain/costoIngrediente.js';
+import { ArreglarRechazosModal } from '../components/modals/ArreglarRechazosModal.jsx';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
 import { Table, Btn, Pill, s } from '../components/ui.jsx';
 import { horaAr } from '@shared/utils/hora.js';
@@ -241,12 +243,12 @@ const MOTIVO = {
   no_encontrados: {
     titulo: 'No existe en CoffitCost',
     por: () => 'Allá no hay ningún ingrediente con ese nombre: el costo no llegó a ninguna receta.',
-    hacer: 'Si Coffit lo usa: «Editar» y poné el nombre exacto de allá, o crealo en CoffitCost. Si no lo usa: «Quitar».',
+    hacer: 'Si Coffit lo usa: «Arreglar» y elegí cuál es allá. Si no lo usa: «Quitar».',
   },
   unidad_incompatible: {
     titulo: 'Unidad distinta',
     por: (d) => `Mandamos el costo por ${d.unidad_enviada ?? '?'} y allá el ingrediente se mide en ${d.unidad_ingrediente ?? '?'}.`,
-    hacer: 'Cambiá «Costo» del ingrediente a una unidad que se pueda pasar (kg / 100 g / g, o litro / ml), o la unidad en CoffitCost.',
+    hacer: 'Tocá «Arreglar»: el costo pasa a la unidad de allá.',
   },
   ambiguos: {
     titulo: 'Nombre repetido allá',
@@ -276,6 +278,11 @@ const MOTIVO_CLAVE = {
     por: () => 'CoffitCost tiene para este ingrediente un costo sacado de una factura cargada allá, y no lo pisa con el nuestro.',
     hacer: 'Si el costo bueno es el nuestro, sacale esa factura en CoffitCost. Si es el de allá, no hace falta nada.',
   },
+  variacion_grande: {
+    titulo: 'Cambio muy grande',
+    por: (d) => `El costo pasaría de ${fmtPrecio(d.costo_anterior)} a ${fmtPrecio(d.costo_nuevo)}${d.unidad ? ` /${d.unidad}` : ''}, y CoffitCost no toma solo un salto así.`,
+    hacer: 'Fijate en «Editar» que el envase esté bien. Si el costo es correcto, cargalo a mano en CoffitCost.',
+  },
 };
 const motivoDe = (x) => MOTIVO_CLAVE[x.clave] ?? MOTIVO[x.motivo] ?? MOTIVO.otro;
 
@@ -291,7 +298,7 @@ const ORDEN_ESTADOS = ['rechazado', 'actualizado', 'igual', 'sin_mandar', 'sin_c
 const fmtPrecio = (n) => (n == null ? '—' : `$${Number(n).toLocaleString('es-AR', { maximumFractionDigits: 4 })}`);
 
 /** El resumen del último envío: cuántos de cada cosa, y cada número filtra la lista de abajo. */
-function ResumenEnvio({ r, cuenta, filtro, setFiltro }) {
+function ResumenEnvio({ r, cuenta, filtro, setFiltro, onArreglar }) {
   if (!r || !r.envio) return null;
   const huerfanos = (r.rechazados ?? []).filter((x) => !x.ingrediente);
   return (
@@ -299,6 +306,9 @@ function ResumenEnvio({ r, cuenta, filtro, setFiltro }) {
       <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <strong style={{ fontSize: 15 }}>Qué pasó en el último envío a CoffitCost</strong>
         <span className={s.hint} style={{ margin: 0 }}>{r.envio.referencia} del {fmtFecha(r.envio.fecha)} {horaAr(r.envio.fecha)}</span>
+        {cuenta.rechazado > 0 && (
+          <div style={{ marginLeft: 'auto' }}><Btn small variant="btn-primary" onClick={onArreglar}>Arreglar los rechazados</Btn></div>
+        )}
       </div>
       {!r.leida ? (
         <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
@@ -530,6 +540,29 @@ export function CoffitIngredientes() {
   /* «Comparar los que se ven»: con una búsqueda que deja pocos (los pategras), se tildan de una. */
   const sinMarcarVisibles = q.trim() && filas.length <= 30 ? filas.filter((f) => !marcados.includes(f.id)) : [];
 
+  /* ARREGLAR Y REENVIAR (26/12/2026): los ids abiertos en la ventana, y el que se está reenviando. */
+  const [arreglando, setArreglando] = useState(null);
+  const [reenviando, setReenviando] = useState(null);
+  /** Manda la lista a CoffitCost y devuelve qué pasó con cada ingrediente (id → estado). */
+  const enviarLista = async () => {
+    const r = await httpClient.post('/cafeteria/ingredientes/coffitcost/enviar');
+    if (!r.ok) throw Object.assign(new Error('envio'), { data: { message: `CoffitCost contestó con error (${r.estadoHttp ?? 'sin respuesta'}).` } });
+    const nuevo = await httpClient.get('/cafeteria/ingredientes/coffitcost/rechazados');
+    recargar();
+    return new Map((nuevo.porIngrediente ?? []).map((e) => [e.id, e]));
+  };
+  const reenviar = async (f) => {
+    if (reenviando) return;
+    setReenviando(f.id);
+    try {
+      const e = (await enviarLista()).get(f.id);
+      const mal = e?.estado === 'rechazado';
+      toast(mal ? `«${f.nombre}» sigue rechazado: ${motivoDe(e).titulo.toLowerCase()}.` : `CoffitCost tomó «${f.nombre}».`, mal ? 'err' : 'ok');
+    } catch (er) {
+      toast(er?.data?.message ? [].concat(er.data.message).join(' ') : 'No se pudo enviar.', 'err');
+    } finally { setReenviando(null); }
+  };
+
   const quitar = async (f) => {
     if (quitando !== f.id) { setQuitando(f.id); return; }
     try {
@@ -548,7 +581,14 @@ export function CoffitIngredientes() {
         con sus descuentos — convertido a la unidad que elijas, <strong>más el flete</strong> de esa entrega (el mismo que le cobra su cuenta). Se actualiza solo con cada factura. Un precio «a confirmar» (como las hormas a $0,10) no cuenta: sigue el anterior.
       </div>
       <EstadoCoffitcost version={version} toast={toast} onEnviado={() => setVersion((v) => v + 1)} />
-      <ResumenEnvio r={envio} cuenta={cuenta} filtro={filtroEstado} setFiltro={setFiltroEstado} />
+      <ResumenEnvio r={envio} cuenta={cuenta} filtro={filtroEstado} setFiltro={setFiltroEstado}
+        onArreglar={() => setArreglando([...estadoDe.values()].filter((e) => e.estado === 'rechazado').map((e) => e.id))} />
+      {arreglando && (
+        <ArreglarRechazosModal
+          ids={arreglando} ingredientes={data ?? []} estadoDe={estadoDe} motivoDe={motivoDe} toast={toast}
+          enviar={enviarLista} recargar={recargar} onClose={() => setArreglando(null)}
+        />
+      )}
       {/* QUÉ ES LA LISTA (22/12/2026, pedido del dueño: «no sé qué hacen esos productos que están abajo»). */}
       <div style={{ marginTop: 6 }}>
         <div style={{ fontSize: 16, fontWeight: 700 }}>
@@ -664,6 +704,16 @@ export function CoffitIngredientes() {
             </td>
             <td className={s['actions-col']}>
               <div className={s['row-actions']}>
+                {estadoDe.get(f.id)?.estado === 'rechazado' && (
+                  <>
+                    {SE_ARREGLA_ACA.has(estadoDe.get(f.id).motivo) && (
+                      <Btn small variant="btn-primary" onClick={() => setArreglando([f.id])}>Arreglar</Btn>
+                    )}
+                    <Btn small onClick={() => reenviar(f)} disabled={reenviando != null} title="Vuelve a mandar los costos y te dice qué pasó con este">
+                      {reenviando === f.id ? 'Enviando…' : 'Volver a enviar'}
+                    </Btn>
+                  </>
+                )}
                 <Btn small onClick={() => { setQuitando(null); setForm(f); }}>Editar</Btn>
                 <Btn small variant="btn-delete" onClick={() => quitar(f)}>{quitando === f.id ? 'Sí, quitar' : 'Quitar'}</Btn>
               </div>

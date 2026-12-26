@@ -75,6 +75,12 @@ export function vieneAlPeso(prod, renglon, bulto = 0) {
   return true;
 }
 
+/** Los kilos del papel escritos en gramos (12.000 por 12 kg): nada que se compra por unidad pesa 100 kg. Misma regla que la API (`kilos-papel.ts`). */
+export function kilosDelPapel(kg, cantidad) {
+  const k = Number(kg) || 0;
+  return Number(cantidad) > 0 && k / Number(cantidad) >= 100 ? k / 1000 : k;
+}
+
 /** Las unidades sugeridas para `kg`: redondeado, al menos una. */
 export function unidadesSugeridas(kg, kgPorUnidad) {
   const k = Number(kg) || 0;
