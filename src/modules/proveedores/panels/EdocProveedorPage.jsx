@@ -5,6 +5,7 @@ import { ModalDesdeAfuera } from '@modules/productos/components/ModalDesdeAfuera
 import { FotoModal } from '@modules/depositos/components/DepositoModals.jsx';
 import { ModalShell } from '@modules/productos/components/Modal.jsx';
 import { useProveedores } from '../context/ProveedoresContext.jsx';
+import { UltimoIngresoLinea } from '../components/ProveedorMenu.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { cantTxt, queTxt } from '../domain/diferencias.js';
 import { cuentaDesdeSaldo } from '../domain/cuentaDesdeSaldo.js';
@@ -337,6 +338,7 @@ function StockDelProveedor({ proveedorId, saldo }) {
     return (
       <>
         {titulo}
+        <UltimoIngresoLinea proveedorId={proveedorId} />
         <div className={s.hint} style={{ marginTop: 0 }}>
           No hay mercadería suya en stock en ningún local (cada producto cuenta en el proveedor que fija su precio, como en Montos).
           {st.coffit.valor > EPS ? <> Aparte, de uso de Coffit: {money(st.coffit.valor)}.</> : null}
@@ -379,7 +381,8 @@ function StockDelProveedor({ proveedorId, saldo }) {
           ))}
         </Di>
       </div>
-      <div className={s.hint}>
+      <UltimoIngresoLinea proveedorId={proveedorId} />
+      <div className={s.hint} style={{ marginTop: 0 }}>
         {cubre != null
           ? <>Lo que le debés ({money(saldo)}) es el <strong>{cubre}%</strong> de su mercadería en stock a costo con IVA. </>
           : null}
@@ -512,7 +515,9 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
     for (const f of e.facturas) cubrenDe.set(f.comprobanteId, [...(cubrenDe.get(f.comprobanteId) ?? []), { e, monto: f.falta }]);
   }
   const conEcheq = (comprobanteId) => r2((cubrenDe.get(comprobanteId) ?? []).reduce((a, x) => a + x.monto, 0));
-  const totalEcheqs = r2(echeqs.reduce((a, e) => a + e.importe, 0));
+  /* El que ya tiene su pago no baja el saldo al debitarse: se lista, pero no cubre deuda. */
+  const echeqsDeDeuda = echeqs.filter((e) => !e.pagoId);
+  const totalEcheqs = r2(echeqsDeDeuda.reduce((a, e) => a + e.importe, 0));
   const sinCubrir = r2(Math.max(0, d.saldo - totalEcheqs));
   const vencidoConEcheq = r2(vencidos.filter((doc) => doc.tipo === 'comprobante')
     .reduce((a, doc) => a + Math.min(doc.saldo, conEcheq(doc.docId)), 0));
@@ -570,11 +575,11 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <Stat label="Saldo" value={money(d.saldo)} accent={d.saldo > EPS ? 'accent-red' : undefined} />
-        {echeqs.length > 0 && (
+        {echeqsDeDeuda.length > 0 && (
           <Stat
             label="Con echeqs (sin debitar)"
             value={money(totalEcheqs)}
-            nota={`${echeqs.length} ${echeqs.length === 1 ? 'echeq' : 'echeqs'} · el primero debita el ${fmtFecha(echeqs.map((e) => e.fechaVenc).sort()[0])} · ${
+            nota={`${echeqsDeDeuda.length} ${echeqsDeDeuda.length === 1 ? 'echeq' : 'echeqs'} · el primero debita el ${fmtFecha(echeqsDeDeuda.map((e) => e.fechaVenc).sort()[0])} · ${
               sinCubrir > EPS ? `sin cubrir ${money(sinCubrir)}` : 'cubren todo el saldo'}`}
           />
         )}
@@ -648,7 +653,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
       {echeqs.length > 0 && (
         <>
           <div className={s['section-title']}>Echeqs que todavía no se debitaron</div>
-          <div className={s.hint}>El saldo baja cuando el banco los debita y se marcan cobrados en Proveedores › Echeqs.</div>
+          <div className={s.hint}>El saldo baja cuando el banco los debita y se marcan cobrados en Proveedores › Echeqs. El que ya tiene su pago ya está descontado.</div>
           <Table cols={[{ h: 'Echeq' }, { h: 'Debita' }, { h: 'Importe', num: true }, { h: 'Cubre' }, { h: '' }]}>
             {echeqs.map((e) => (
               <tr key={e.id}>
@@ -659,7 +664,7 @@ export function EdocProveedorPage({ proveedorId, onVolver, onCambio }) {
                 <td className={s.num}>{money(e.importe)}</td>
                 <td><EcheqCubre e={e} /></td>
                 <td>
-                  {enCartera(e) && (
+                  {enCartera(e) && !e.pagoId && (
                     <Btn small onClick={() => openModal('facturasEcheq', { echeq: e, onChange: refrescar })}>Facturas</Btn>
                   )}
                 </td>

@@ -276,9 +276,10 @@ export function EcheqModal({ echeq, pagoDe, onChange }) {
             type="number" min="0" step="0.01"
             value={editando || importeAMano ? f.importe : (sumaLibre > 0 ? String(sumaLibre) : '')}
             onChange={(e) => { setImporteAMano(true); setF((x) => ({ ...x, importe: e.target.value })); }}
-            placeholder={prov ? 'Lo que suman las tildadas' : ''}
+            placeholder={prov ? 'Lo que suman las tildadas' : ''} disabled={!!echeq?.pagoId}
           />
-          {cubre > 0.009 && (
+          {echeq?.pagoId && <div className={s.hint} style={{ margin: '6px 0 0' }}>Es el del pago #{echeq.pagoId}, ya registrado.</div>}
+          {cubre > 0.009 && !echeq?.pagoId && (
             <div className={s.hint} style={{ margin: '6px 0 0' }}>
               Cubre {money(cubre)} de sus facturas: no puede ser de menos.
             </div>

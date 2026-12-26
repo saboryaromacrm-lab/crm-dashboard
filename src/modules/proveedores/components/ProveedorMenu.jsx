@@ -199,3 +199,24 @@ export function UltimoIngreso({ proveedorId, nombre, plegado = false }) {
     </details>
   );
 }
+
+/**
+ * EL MISMO DATO EN UNA LÍNEA (26/12/2026, pedido del dueño), para «Su
+ * mercadería en stock» del estado de cuenta. Es de Pedidos: sin ese permiso no
+ * se muestra.
+ */
+export function UltimoIngresoLinea({ proveedorId }) {
+  const puede = usePermissions().can('proveedores.pedidos');
+  const { data, error } = useResource(
+    `prov-ultimo-ingreso:${proveedorId}`, () => provApi.ultimoIngreso(proveedorId), { enabled: puede },
+  );
+  if (!puede) return null;
+  const c = data?.ingreso;
+  return (
+    <div style={{ fontSize: 13, margin: '8px 0 6px' }}>
+      Última vez que ingresó mercadería:{' '}
+      {c && <><strong>{fmtFecha(c.fecha)}</strong> · {hace(diasCalendario(c.fecha))} · {nroDe(c)}{c.sucursal ? ` · ${c.sucursal}` : ''}</>}
+      {!c && (error ? 'no se pudo consultar' : data ? 'todavía no ingresó con una factura, remito o liquidación' : '…')}
+    </div>
+  );
+}

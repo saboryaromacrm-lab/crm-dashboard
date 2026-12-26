@@ -237,7 +237,7 @@ export function EcheqsPanel() {
   };
   const cambiarEstado = async (e, estado, aviso) => {
     if (estado === 'cobrado') {
-      if (!window.confirm(`¿El banco debitó el echeq ${e.numero}? Esto registra el pago real al proveedor.`)) return;
+      if (!window.confirm(`¿El banco debitó el echeq ${e.numero}? ${e.pagoId ? `Su pago (#${e.pagoId}) ya está registrado: no se carga otro.` : 'Esto registra el pago real al proveedor.'}`)) return;
     }
     if (estado === 'anulado') {
       const deuda = e.facturas.length ? ' Lo que cubría de sus facturas vuelve a Cuentas corrientes.' : '';
@@ -338,16 +338,16 @@ export function EcheqsPanel() {
                           eso no se ofrece «Ya debitado» — la API también lo rechaza. Es un
                           echeq propio: el banco lo debita, no se cobra (20/11/2026, pedido del dueño). */}
                       {e.diasRest <= 0
-                        ? <Btn small variant="btn-primary" onClick={() => cambiarEstado(e, 'cobrado', e.proveedorId ? 'Echeq debitado: pago registrado.' : 'Echeq debitado.')}>Ya debitado</Btn>
+                        ? <Btn small variant="btn-primary" onClick={() => cambiarEstado(e, 'cobrado', e.proveedorId && !e.pagoId ? 'Echeq debitado: pago registrado.' : 'Echeq debitado.')}>Ya debitado</Btn>
                         : <span className={s.hint} style={{ margin: 0 }}>se debita desde el {fmtFecha(e.fechaVenc)}</span>}
                       {e.estado === 'emitido' && (
                         <Btn small onClick={() => cambiarEstado(e, 'entregado', 'Marcado como entregado.')}>Entregado</Btn>
                       )}
-                      {e.proveedorId && (
+                      {e.proveedorId && !e.pagoId && (
                         <Btn small onClick={() => openModal('facturasEcheq', { echeq: e, onChange: refrescar })}>Facturas</Btn>
                       )}
                       <Btn small onClick={() => openModal('echeq', { echeq: e, onChange: refrescar })}>Editar</Btn>
-                      <Btn small onClick={() => cambiarEstado(e, 'anulado', 'Echeq anulado.')}>Anular</Btn>
+                      {!e.pagoId && <Btn small onClick={() => cambiarEstado(e, 'anulado', 'Echeq anulado.')}>Anular</Btn>}
                     </>
                   )}
                 </div>

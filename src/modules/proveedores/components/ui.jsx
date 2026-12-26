@@ -46,9 +46,12 @@ export function EstadoEcheqPill({ estado, dias }) {
 export function EcheqCubre({ e }) {
   const enCartera = e.estado === 'emitido' || e.estado === 'entregado';
   const sinFactura = enCartera && e.proveedorId && e.sinFactura > 0.009;
-  if (!e.facturas.length && !sinFactura) return null;
+  /* Ya tiene su pago (26/12/2026): está descontado de la cuenta, solo falta que el banco lo debite. */
+  const conPago = enCartera && e.pagoId;
+  if (!e.facturas.length && !sinFactura && !conPago) return null;
   return (
     <div className={s.hint} style={{ margin: 0 }}>
+      {conPago && <div>Pago #{e.pagoId}, ya descontado de su cuenta</div>}
       {e.facturas.map((f) => <div key={f.comprobanteId}>{f.etiqueta} · {money(f.falta)}</div>)}
       {sinFactura && <div>Sin factura: {money(e.sinFactura)}</div>}
     </div>
