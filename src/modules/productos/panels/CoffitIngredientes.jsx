@@ -19,10 +19,11 @@ import { useProductos } from '../context/ProductosContext.jsx';
 import { useResource } from '@modules/gastos/hooks/useResource.js';
 import { money, num, fmtFecha } from '../domain/format.js';
 import { kgPorUnidadDe } from '../domain/alPeso.js';
-import { SE_ARREGLA_ACA } from '../domain/arreglarRechazo.js';
+import { SE_ARREGLA_ACA, normNombre, sugerirNombres } from '../domain/arreglarRechazo.js';
 import { compararIngredientes, convertirCosto } from '../domain/costoIngrediente.js';
 import { ArreglarRechazosModal } from '../components/modals/ArreglarRechazosModal.jsx';
 import { BuscadorCatalogo } from '../components/modals/CafeteriaModals.jsx';
+import { ModalShell } from '../components/Modal.jsx';
 import { Table, Btn, Pill, s } from '../components/ui.jsx';
 import { horaAr } from '@shared/utils/hora.js';
 
@@ -54,8 +55,13 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
   const [nota, setNota] = useState(inicial?.nota ?? '');
   /* El nombre EN CoffitCost: tiene que coincidir con el de allá (sin importar mayúsculas ni tildes). */
   const [nombreCoffit, setNombreCoffit] = useState(inicial?.nombreCoffit ?? '');
+  /* La lista de allá, para avisar ANTES de guardar si ese nombre no existe (26/12/2026, caso bondiola). */
+  const { data: deAlla } = useResource('coffitcost-nombres', () => httpClient.get('/cafeteria/ingredientes/coffitcost/nombres'));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
+  const seManda = nombreCoffit.trim() || prod?.nombre || '';
+  const noExisteAlla = !!deAlla?.ok && !!seManda && !deAlla.ingredientes.some((x) => normNombre(x.nombre) === normNombre(seManda));
+  const parecidos = noExisteAlla ? sugerirNombres(seManda, deAlla.ingredientes) : [];
   const granel = prod?.tipo === 'granel';
   const opciones = opcionesCosto(prod?.tipo, contUnidad);
   /* Si cambia la unidad del contenido (g ↔ ml), la del costo tiene que acompañar. */
@@ -75,7 +81,7 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
       };
       if (inicial) await httpClient.patch(`/cafeteria/ingredientes/${inicial.id}`, cuerpo);
       else await httpClient.post('/cafeteria/ingredientes', { productoId: prod.id, ...cuerpo });
-      toast(inicial ? 'Ingrediente actualizado.' : `«${prod.nombre}» agregado a los ingredientes.`, 'ok');
+      toast(inicial ? 'Guardado. El costo sale solo a CoffitCost en los próximos 15 minutos, o ya con «Enviar ahora».' : `«${prod.nombre}» agregado a los ingredientes.`, 'ok');
       onListo();
     } catch (e) {
       setError(e?.data?.message ? [].concat(e.data.message).join(' ') : 'No se pudo guardar.');
@@ -85,8 +91,13 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
   };
 
   return (
-    <div className={cx(s.card)} style={{ padding: 14, display: 'grid', gap: 12 }}>
-      <strong>{inicial ? `Editar «${inicial.nombre}»` : 'Agregar un ingrediente'}</strong>
+    <ModalShell
+      title={inicial ? `Editar «${inicial.nombre}»` : 'Agregar un ingrediente'} size="md" onClose={onCancelar}
+      footer={[
+        { texto: 'Cancelar', clase: 'btn-ghost', onClick: onCancelar, disabled: guardando },
+        { texto: guardando ? 'Guardando…' : 'Guardar', clase: 'btn-primary', onClick: guardar, disabled: guardando || !prod },
+      ]}
+    >
       {!inicial && (
         prod
           ? <div>Producto: <strong>{prod.nombre}</strong>{granel && <span className={s.muted}> · a granel</span>} <Btn small onClick={() => setProd(null)}>Cambiar</Btn></div>
@@ -124,7 +135,16 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
           </div>
           <div className={s.field}>
             <label>Nombre en CoffitCost</label>
-            <input value={nombreCoffit} maxLength={120} onChange={(e) => setNombreCoffit(e.target.value)} placeholder={prod.nombre} aria-label="Nombre en CoffitCost" />
+            <input value={nombreCoffit} maxLength={120} onChange={(e) => setNombreCoffit(e.target.value)} placeholder={prod.nombre} aria-label="Nombre en CoffitCost" list="nombres-coffitcost" />
+            <datalist id="nombres-coffitcost">{(deAlla?.ingredientes ?? []).map((x) => <option key={x.id ?? x.nombre} value={x.nombre} />)}</datalist>
+            {noExisteAlla && (
+              <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className={s.hint} style={{ margin: 0, color: 'var(--crm-color-danger)', fontWeight: 600 }}>
+                  En CoffitCost no hay ninguno con ese nombre{parecidos.length ? '. ¿Es alguno de estos?' : ': lo va a rechazar.'}
+                </span>
+                {parecidos.map((x) => <Btn key={x.id ?? x.nombre} small onClick={() => setNombreCoffit(x.nombre)}>{x.nombre}</Btn>)}
+              </div>
+            )}
             <div className={s.hint} style={{ margin: '4px 0 0' }}>Igual que en CoffitCost (por ejemplo «Manteca»). Vacío = el nombre del producto.</div>
           </div>
           <div className={s.field}>
@@ -180,11 +200,7 @@ function FormIngrediente({ store, inicial, onListo, onCancelar, toast }) {
         );
       })()}
       {error && <div className={cx(s.callout, s.warn)} style={{ margin: 0 }}>{error}</div>}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <Btn small onClick={onCancelar} disabled={guardando}>Cancelar</Btn>
-        <Btn small variant="btn-primary" onClick={guardar} disabled={guardando || !prod}>{guardando ? 'Guardando…' : 'Guardar'}</Btn>
-      </div>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -558,6 +574,8 @@ export function CoffitIngredientes() {
       const e = (await enviarLista()).get(f.id);
       const mal = e?.estado === 'rechazado';
       toast(mal ? `«${f.nombre}» sigue rechazado: ${motivoDe(e).titulo.toLowerCase()}.` : `CoffitCost tomó «${f.nombre}».`, mal ? 'err' : 'ok');
+      /* Mandar otra vez lo mismo no lo arregla: se abre la ventana para elegir cuál es allá. */
+      if (mal && SE_ARREGLA_ACA.has(e.motivo)) setArreglando([f.id]);
     } catch (er) {
       toast(er?.data?.message ? [].concat(er.data.message).join(' ') : 'No se pudo enviar.', 'err');
     } finally { setReenviando(null); }
