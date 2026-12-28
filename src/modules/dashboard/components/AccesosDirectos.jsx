@@ -15,6 +15,7 @@ import WarehouseIcon from '@mui/icons-material/Warehouse';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
 import LocalCafeIcon from '@mui/icons-material/LocalCafe';
 import ShoppingBagIcon from '@mui/icons-material/ShoppingBag';
+import Filter3Icon from '@mui/icons-material/Filter3';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import { usePermissions } from '@core/permissions/PermissionContext.jsx';
@@ -31,6 +32,8 @@ const ACCESOS = [
   { label: 'Coffit', modulo: 'Almacén', ruta: '/almacen?panel=cafeteria', permiso: 'almacen.cafeteria', Icono: LocalCafeIcon },
   /* Vencimientos (20/10/2026, pedido del dueño): abre en Registros. */
   { label: 'Vencimientos', modulo: 'Almacén', ruta: '/almacen?panel=vencimientos', permiso: 'almacen.vencimientos', Icono: EventBusyIcon },
+  /* ESPECIAL X3 (28/12/2026, pedido del dueño para Ori): solo con la llave propia de la sección. */
+  { label: 'ESPECIAL X3', modulo: 'Ventas', ruta: '/ventas?panel=especialX3', permiso: 'ventas.especial_x3', Icono: Filter3Icon },
 ];
 
 function Acceso({ modulo, label, Icono, onClick }) {

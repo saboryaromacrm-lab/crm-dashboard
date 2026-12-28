@@ -66,8 +66,9 @@ export const VENTAS_PANELS = [
   /* LISTAS DE PRECIOS (3/10/2026, pedido del dueño: estaba en Compras). Mismo
      permiso que allá —`compras.productos`— porque muestra costos. */
   { id: 'listasPrecios', label: 'Listas de precios', icon: PercentIcon, permiso: 'compras.productos' },
-  /* ESPECIAL X3 (15/12/2026, pedido de Lucas): la venta de a 3, en su propia sección. Misma llave que Listas de precios. */
-  { id: 'especialX3', label: 'ESPECIAL X3', icon: Filter3Icon, permiso: 'compras.productos' },
+  /* ESPECIAL X3 (15/12/2026, pedido de Lucas): la venta de a 3, en su propia sección. Abre con la llave de Listas de
+     precios o con la suya (28/12/2026, para el rol de Ori: la sección sola, sin las fichas ni los costos de Compras). */
+  { id: 'especialX3', label: 'ESPECIAL X3', icon: Filter3Icon, permiso: ['compras.productos', 'ventas.especial_x3'] },
   /* `ventas.carteles` es de fábrica para todos los roles (ver `permisos-base.ts`
      en la API): rehacer el cartel de un estante es trabajo de mostrador. Pedía
      `ventas.cambios`, que es la llave de los CAMBIOS DE PRECIO — usarla para

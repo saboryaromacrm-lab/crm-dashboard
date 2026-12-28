@@ -40,7 +40,10 @@ const TEXTO_DEFECTO = 'x{n} c/u';
 const leerTexto = () => { try { return localStorage.getItem(CLAVE_TEXTO) || TEXTO_DEFECTO; } catch { return TEXTO_DEFECTO; } };
 
 export function EspecialX3Panel() {
-  const { store, isAdmin, openModal, toast } = useProductos();
+  const { store, isAdmin, can, openModal, toast } = useProductos();
+  /* Sin la llave de Compras la API no manda el markup, y Listas de precios no abre: no se muestran. */
+  const veListas = can('compras.productos');
+  const veMarkup = veListas || can('precios');
   const [, setParams] = useSearchParams();
   const listas = store.state.listasCatalogo?.listas;
   const x3 = useMemo(() => buscarListaX3(listas ?? []), [listas]);
@@ -147,7 +150,7 @@ export function EspecialX3Panel() {
         actions={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {isAdmin && <Btn variant="btn-primary" small onClick={() => agregar()}>+ Agregar productos</Btn>}
-            <Btn small onClick={irAListas}>Todas las listas</Btn>
+            {veListas && <Btn small onClick={irAListas}>Todas las listas</Btn>}
           </div>
         )}
       />
@@ -214,7 +217,7 @@ export function EspecialX3Panel() {
         cols={[
           { h: <input type="checkbox" aria-label="Elegir todos los que se ven" checked={todasVisiblesTildadas} onChange={(e) => tildar(filas.map((f) => f.productoId), e.target.checked)} /> },
           { h: 'Producto' }, { h: 'Marca' }, { h: 'Góndola', num: true }, { h: 'X3 c/u', num: true },
-          { h: 'Mayorista', num: true }, { h: 'Ahorro', num: true }, { h: 'Markup', num: true }, { h: 'Aviso' },
+          { h: 'Mayorista', num: true }, { h: 'Ahorro', num: true }, ...(veMarkup ? [{ h: 'Markup', num: true }] : []), { h: 'Aviso' },
         ]}
         pag={pag}
         empty={todas.length ? 'Nada coincide con el filtro.' : 'La lista todavía no tiene productos. Tocá «+ Agregar productos».'}
@@ -239,7 +242,7 @@ export function EspecialX3Panel() {
               {f.mayorista != null && f.mayoristaDesde > 0 && <div className={s.muted} style={{ fontSize: 12 }}>desde {num(f.mayoristaDesde, 0)} u.</div>}
             </td>
             <td className={s.num}>{f.ahorro != null ? `${num(f.ahorro, 1)}%` : '—'}</td>
-            <td className={s.num}>{f.markup != null ? `${num(f.markup, 1)}%` : <span className={s.muted}>precio fijo</span>}</td>
+            {veMarkup && <td className={s.num}>{f.markup != null ? `${num(f.markup, 1)}%` : <span className={s.muted}>precio fijo</span>}</td>}
             <td style={{ color: 'var(--crm-color-danger, #b42318)', fontSize: 13 }}>
               {f.sinBase ? 'Sin precio de góndola: la caja le cobra la X3 desde 1 unidad. Cargale el Minorista o sacalo' : f.sinPrecio ? 'Sin precio (falta el costo)' : f.nuncaAplica ? 'No es más barato que la góndola: nunca se aplica' : f.bajoMayorista ? 'Más barato que la Mayorista' : ''}
             </td>
