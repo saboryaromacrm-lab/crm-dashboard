@@ -11,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProductos } from '../../context/ProductosContext.jsx';
 import { fmtFechaHora, money, num } from '../../domain/format.js';
 import { cx } from '@shared/utils/classNames.js';
-import { codigoContiene } from '@shared/utils/codigos.js';
 import { httpClient } from '@core/services/httpClient.js';
 import { imprimirDocumento, abrirVentanaImpresion, cuerpoListaPreparacion, cuerpoRemitoTransferencia } from '@core/services/imprimir.js';
 import { leerSesion } from '@core/auth/sesion.js';
@@ -19,8 +18,9 @@ import { ModalShell } from '../Modal.jsx';
 import { sucursalOptions, sucursalOptionsOtras, presentacionOptions, usuarioOptions } from '../selectOptions.jsx';
 import { Table, TransferPill, Btn, s } from '../ui.jsx';
 import {
-  BAJO_STOCK_PEDIDO, LISTAS_PREP, GRUPOS_PEDIDO, listaDeProducto, puedeMandar, disponibleTotal, hayParaMandar, pasaStockDestino, stockFila,
+  BAJO_STOCK_PEDIDO, LISTAS_PREP, GRUPOS_PEDIDO, listaDeProducto, puedeMandar, disponibleTotal, hayParaMandar, pasaStockDestino, stockFila, buscadorDeProductos,
 } from '../../domain/pedido.js';
+import { OK_VISTO_BUENO, esperaVistoBueno, estadoVisible } from '../../domain/envio.js';
 import { ExplorarProductosModal } from './ExplorarProductosModal.jsx';
 import { SelectorOperador, useOperadoresFraccion } from '../OperadorFraccion.jsx';
 import { bultoDe } from '../../domain/bulto.js';
@@ -79,9 +79,6 @@ function cajasDeRenglon(prod, presentacionId, cantidad) {
 }
 
 /* ============================== NUEVO PEDIDO ============================== */
-
-/** Texto comparable: sin mayúsculas ni acentos. */
-const normTxt = (v) => (v || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
 const PASOS_PEDIDO = ['A quién le pido', 'Qué se pide', 'Revisar y enviar'];
 
@@ -314,9 +311,9 @@ export function TransferenciaModal({ itemsIniciales, observaciones: obsInicial, 
   }, [novedades]);
 
   const busqueda = useMemo(() => {
-    const ql = normTxt(q);
+    const ql = q.trim();
     if (!ql && !soloSinStock && !soloBajos && !soloNovedades && !soloConStockOrigen) return { lista: [], otros: 0 };
-    const cod = q.trim();
+    const coincide = buscadorDeProductos(ql);
     /* Tipeando alcanza con las primeras coincidencias (se sigue escribiendo
      * para afinar). RECORRIENDO no (sin stock, bajos, novedades): cortarla en 8
      * escondería justo lo que se vino a ver. */
@@ -332,11 +329,7 @@ export function TransferenciaModal({ itemsIniciales, observaciones: obsInicial, 
       if (!deSaborYAroma(p)) continue;
       if (soloNovedades && !novedades?.mapa?.has(p.id)) continue;
       if (soloConStockOrigen && !hayParaMandar(store, p, origenNum)) continue;
-      if (ql && !(normTxt(p.nombre).includes(ql) || normTxt(p.marca).includes(ql)
-        || codigoContiene(p, cod) || (p.codigoPropio || '').includes(cod)
-        // También por el código del PAQUETE: escanear un 500 g tiene que
-        // encontrarlo, y ese código es de la presentación, no de la madre.
-        || (p.presentaciones || []).some((pr) => (pr.codigoBarras || '').includes(cod)))) continue;
+      if (!coincide(p)) continue;
       if (listaDeProducto(p) !== grupo) { if (filasDe(p).some((pr) => pasaFila(p, pr))) otros += 1; continue; }
       /* Con el filtro de novedades NO se corta acá: el recorrido va en el
        * orden del catálogo, y cortar antes de ordenar dejaría afuera justo lo
@@ -1346,7 +1339,7 @@ function imprimirLista(t, store, tipo, filas) {
  * tres cantidades y el historial—: un impreso que diga otra cosa que la
  * pantalla es una segunda fuente de verdad.
  */
-async function imprimirRemitoTransferencia(store, t, ventana = null) {
+export async function imprimirRemitoTransferencia(store, t, ventana = null) {
   let enviadoPlata = 0;
   const filas = t.items.map((it) => {
     const p = store.getProducto(it.productoId);
@@ -1355,7 +1348,7 @@ async function imprimirRemitoTransferencia(store, t, ventana = null) {
     return {
       nombre: p.nombre,
       presLabel: store.presLabel(p, it.presentacionId),
-      pedido: it.agregado ? null : store.fmtCant(p, it.presentacionId, it.cantidad),
+      pedido: it.agregado || t.esEnvio ? null : store.fmtCant(p, it.presentacionId, it.cantidad),
       enviado: store.fmtCant(p, it.presentacionId, enviado),
       recibido: it.cantidadRecibida != null ? store.fmtCant(p, it.presentacionId, it.cantidadRecibida) : null,
     };
@@ -1996,7 +1989,7 @@ export function DetalleTransferModal({ id }) {
           {it.motivo && <div className={s.hint} style={{ margin: 0 }}>{it.motivo}</div>}
         </td>
         <td>{store.presLabel(p, it.presentacionId)}</td>
-        <td className={cx(s.num, s.mono)}>{it.agregado ? '—' : store.fmtCant(p, it.presentacionId, it.cantidad)}</td>
+        {!t.esEnvio && <td className={cx(s.num, s.mono)}>{it.agregado ? '—' : store.fmtCant(p, it.presentacionId, it.cantidad)}</td>}
         <td className={cx(s.num, s.mono)} style={distinto ? { color: 'var(--crm-color-accent-2)', fontWeight: 700 } : undefined}>
           {store.fmtCant(p, it.presentacionId, enviado)}
         </td>
@@ -2010,7 +2003,7 @@ export function DetalleTransferModal({ id }) {
 
   const hist = t.hist.map((h, i) => (
     <tr key={i}>
-      <td><TransferPill estado={h.estado} /></td>
+      <td><TransferPill estado={estadoVisible(t, h.estado)} /></td>
       <td>{fmtFechaHora(h.fecha)}</td>
       <td>{(store.getUsuario(h.usuarioId) || {}).nombre || '—'}</td>
     </tr>
@@ -2023,7 +2016,8 @@ export function DetalleTransferModal({ id }) {
 
   // Las acciones dependen del LADO: preparar/despachar son del origen, recibir
   // del destino. El detalle ofrece solo lo que corresponde a mi sucursal.
-  const footer = [{ texto: 'Imprimir remito', clase: 'btn-ghost', onClick: imprimirRemito }];
+  // El remito acompaña lo que sale: sin el visto bueno, un envío todavía no lo tiene.
+  const footer = esperaVistoBueno(t) ? [] : [{ texto: 'Imprimir remito', clase: 'btn-ghost', onClick: imprimirRemito }];
   const puedePreparar = isAdmin || store.can('preparar') || store.can('fraccionar');
   if (puedePreparar && t.origenId === miId && t.estado === 'pendiente') {
     footer.push({
@@ -2035,7 +2029,10 @@ export function DetalleTransferModal({ id }) {
       },
     });
   }
-  if (t.origenId === miId && t.estado === 'preparada') {
+  if (esperaVistoBueno(t)) {
+    // El visto bueno se da desde cualquier sucursal: el remito lo imprime el que manda.
+    if (isAdmin) footer.push({ texto: 'Dar visto bueno', clase: 'btn-primary', onClick: () => act(store.avanzarTransferencia(t.id, 'preparada'), OK_VISTO_BUENO) });
+  } else if (t.origenId === miId && t.estado === 'preparada') {
     footer.push({ texto: 'Preparación…', clase: 'btn-primary', onClick: () => openModal('prepararTransfer', { id: t.id }) });
     if (isAdmin && listasCompletas(t, store)) {
       footer.push({ texto: 'Despachar', clase: 'btn-primary', onClick: () => despacharEImprimir({ store, act, toast, t }) });
@@ -2050,14 +2047,14 @@ export function DetalleTransferModal({ id }) {
     <ModalShell title={'Transferencia ' + t.codigo} wide onClose={closeModal} footer={footer}>
       <div className={s['detalle-grid']}>
         <div className={s.di}><div className={s.l}>Ruta</div><div className={s.v}>{store.getSucursal(t.origenId).nombre} → {store.getSucursal(t.destinoId).nombre}</div></div>
-        <div className={s.di}><div className={s.l}>Estado</div><div className={s.v}><TransferPill estado={t.estado} /></div></div>
+        <div className={s.di}><div className={s.l}>Estado</div><div className={s.v}><TransferPill estado={estadoVisible(t)} /></div></div>
         <div className={s.di}><div className={s.l}>Monto a costo</div><div className={s.v + ' ' + s.mono}>{montos.enviado > 0 ? money(montos.enviado) : '— (se congela al despachar)'}</div></div>
       </div>
       {t.observaciones && (
         <div className={cx(s.callout, s.info)} style={{ marginTop: 8 }}>{t.observaciones}</div>
       )}
       <h3 className={s['card-title']}>Ítems</h3>
-      <Table cols={[{ h: 'Producto' }, { h: 'Present.' }, { h: 'Pedido', num: true }, { h: 'Enviado', num: true }, { h: 'Recibido', num: true }, { h: 'Costo', num: true }]}>{items}</Table>
+      <Table cols={[{ h: 'Producto' }, { h: 'Present.' }, ...(t.esEnvio ? [] : [{ h: 'Pedido', num: true }]), { h: 'Enviado', num: true }, { h: 'Recibido', num: true }, { h: 'Costo', num: true }]}>{items}</Table>
       <h3 className={s['card-title']} style={{ marginTop: 12 }}>Historial de estados</h3>
       <Table cols={[{ h: 'Estado' }, { h: 'Fecha' }, { h: 'Usuario' }]}>{hist}</Table>
     </ModalShell>

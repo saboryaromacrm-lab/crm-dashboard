@@ -7,6 +7,8 @@
  * termina con una de las dos vieja, y en este proyecto eso ya costó caro.
  */
 
+import { codigoContiene } from '../../../shared/utils/codigos.js';
+
 /** Las dos listas en que se parte el trabajo. Mismas claves que usa la API. */
 export const LISTAS_PREP = {
   enteros: { titulo: 'Enteros', encargado: 'preparador' },
@@ -72,6 +74,23 @@ export const disponibleTotal = (store, p, sucId) => {
     return a + st.cantidad * (pres ? pres.tamKg : 1);
   }, 0);
 };
+
+/** Texto comparable: sin mayúsculas ni acentos. */
+const normTxt = (v) => (v || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+
+/**
+ * ¿Este producto es lo que se está buscando? Por nombre, marca o cualquiera de
+ * sus códigos —también el del PAQUETE: escanear un 500 g tiene que encontrarlo,
+ * y ese código es de la presentación, no de la madre—. Con el texto vacío pasan
+ * todos. Es el buscador del pedido y el del envío.
+ */
+export function buscadorDeProductos(texto) {
+  const ql = normTxt(texto);
+  const cod = (texto || '').trim();
+  return (p) => !ql || normTxt(p.nombre).includes(ql) || normTxt(p.marca).includes(ql)
+    || codigoContiene(p, cod) || (p.codigoPropio || '').includes(cod)
+    || (p.presentaciones || []).some((pr) => (pr.codigoBarras || '').includes(cod));
+}
 
 /* ------------- Los tildes de stock del local que pide (15/10/2026) ------------- */
 

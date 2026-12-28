@@ -2053,6 +2053,11 @@ export const MANUAL = [
             items: ['Armando (borrador)', 'Pedido (pendiente)', 'En preparación (dos listas)', 'Despachar (en tránsito)', 'Recibir contando'],
           },
           {
+            t: 'nota',
+            tono: 'info',
+            texto: '**Enviar sin que te lo pidan** (28/12/2026, botón «Enviar mercadería»): lo carga el local que **tiene** la mercadería, eligiendo a dónde va y qué. Solo ofrece su propio stock —paquetes ya armados y kilos sueltos— y no fracciona: lo cargado queda **reservado** en el momento. Sale cuando un administrador toca **«Dar visto bueno»** (lo ve arriba de Transferencias, sea cual sea su sucursal, y en el cartel de arriba del ERP); hasta entonces, el administrador o el mismo local lo pueden **anular** y el stock vuelve. Si lo carga un administrador, sale directo. El destino lo recibe contando, como cualquier transferencia, y no lo puede recibir quien lo cargó.',
+          },
+          {
             t: 'tabla',
             cols: ['Paso', 'Qué pasa con el stock'],
             filas: [

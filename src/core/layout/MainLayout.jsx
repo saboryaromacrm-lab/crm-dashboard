@@ -17,6 +17,7 @@ import { CuentasCompletasBanner } from './components/CuentasCompletasBanner.jsx'
 import { SinCuentasDisponiblesBanner } from './components/SinCuentasDisponiblesBanner.jsx';
 import { DireccionViejaBanner } from './components/DireccionViejaBanner.jsx';
 import { DepositosBanner } from './components/DepositosBanner.jsx';
+import { EnviosPorAprobarBanner } from './components/EnviosPorAprobarBanner.jsx';
 import { AvisosArriba } from './components/AvisosArriba.jsx';
 import { BarraInferior } from './components/BarraInferior/BarraInferior.jsx';
 import { ConsultasRapidas } from '@modules/consultas/ConsultasRapidas.jsx';
@@ -74,6 +75,8 @@ export function MainLayout() {
           <RecordatoriosBanner />
           {/* Depósitos a proveedores (0262): al colaborador, los que tiene que hacer; al dueño, los que tiene que controlar. */}
           <DepositosBanner />
+          {/* Mercadería que un local quiere mandarle a otro y espera el visto bueno (0272): administración. */}
+          <EnviosPorAprobarBanner />
           {/* Persistente (no se va solo): una caja de un local olvidada abierta. Solo el superadmin lo ve. */}
           <DireccionViejaBanner />
           <CajasAbiertasBanner />

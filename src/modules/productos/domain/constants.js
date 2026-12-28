@@ -74,6 +74,8 @@ export const ESTADOS_TRANSFER = {
   borrador:  { label: 'Armando',     pill: 'est-borrador',  orden: -1 },
   pendiente: { label: 'Pendiente',   pill: 'est-pendiente', orden: 0 },
   preparada: { label: 'En preparación', pill: 'est-preparada', orden: 1 },
+  // No es un estado de la base: así se muestra `preparada` en un envío sin pedido (domain/envio.js).
+  porAprobar: { label: 'Espera visto bueno', pill: 'est-pendiente', orden: 1 },
   transito:  { label: 'En tránsito', pill: 'est-transito',  orden: 2 },
   recibida:  { label: 'Recibida',    pill: 'est-recibida',  orden: 3 },
   cancelada: { label: 'Cancelada',   pill: 'est-cancelada', orden: 9 },

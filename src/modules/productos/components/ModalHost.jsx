@@ -12,6 +12,7 @@ import {
 import { RegistrarFraccionadoModal } from './modals/RegistrarFraccionadoModal.jsx';
 import { PedidoFraccionModal } from '../panels/FraccionamientoPedidos.jsx';
 import { TransferenciaModal, DetalleTransferModal, RecibirTransferModal, PrepararTransferModal } from './modals/TransferModals.jsx';
+import { EnviarMercaderiaModal } from './modals/EnviarMercaderiaModal.jsx';
 import { IncidenciaModal, ResolverIncidenciaModal, DetalleIncidenciaModal } from './modals/IncidenciaModals.jsx';
 import { ConteoNuevoModal, ConteoModal } from './modals/ConteosModals.jsx';
 import { OrdenPedidoModal } from './modals/OrdenPedidoModal.jsx';
@@ -283,6 +284,7 @@ const REGISTRY = {
   movimiento: MovimientoModal,
   descartarEstado: DescartarEstadoModal,
   transferencia: TransferenciaModal,
+  enviarMercaderia: EnviarMercaderiaModal,
   detalleTransfer: DetalleTransferModal,
   recibirTransfer: RecibirTransferModal,
   prepararTransfer: PrepararTransferModal,

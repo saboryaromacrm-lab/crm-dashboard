@@ -1014,6 +1014,8 @@ const opSimple = (o) => _mutateStock(() => httpClient.post('/operaciones/movimie
 const descartarEstado = (o) => _mutateStock(() => httpClient.post('/operaciones/descartar', o));
 
 const avanzarTransferencia = (id, desde) => _mutate(() => httpClient.post('/transferencias/' + id + '/avanzar', { usuarioId: state.ctx.usuarioId, desde }));
+/** Mandar sin que lo pidan (0272): `{ origenId, destinoId, items: [{ productoId, presId, cantidad }], observaciones }`. */
+const enviarMercaderia = (o) => _mutate(() => httpClient.post('/transferencias/envio', o));
 const cancelarTransferencia = (id) => _mutate(() => httpClient.post('/transferencias/' + id + '/cancelar'));
 
 /* ---------------- El pedido que se arma durante el día ----------------
@@ -1742,5 +1744,5 @@ export const inventoryStore = {
   actualizarCostos, actualizarMargenes, historialPrecios, evolucionPrecios, revertirLotePrecios,
   ajustarMarkups, ajustesMarkup, deshacerAjusteMarkup,
   stockBajo, incidenciasAbiertas, transferenciasPendientes, borradorDeRuta, misBorradores,
-  recibirTransferencia, operacionesAlmacen,
+  recibirTransferencia, enviarMercaderia, operacionesAlmacen,
 };
