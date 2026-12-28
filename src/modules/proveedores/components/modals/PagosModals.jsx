@@ -82,6 +82,11 @@ const CAMBIO = 'cambio';
  * su importe y los datos para pasárselos) o Sabor y Aroma (Coffit se la debe
  * en su cuenta corriente, como siempre).
  *
+ * LAS CUENTAS DE COFFIT, A LA VISTA (28/12/2026, pedido del dueño): «¿De qué
+ * cuenta salió?» ofrece también las de Coffit. Elegir una convierte el pago en
+ * «Lo pagó Coffit» (y elegir una propia lo devuelve a transferencia). Si lo
+ * tildado tiene parte de Coffit no: ahí ya se pregunta aparte quién paga.
+ *
  * ¿SALE DE LA CAJA CENTRAL? (11/12/2026, pedido del dueño: «asiento el pago
  * desde acá y me olvido de darle salida en el Cash Flow»). En efectivo, depósito
  * o efectivo por transferencia, quien ve el Cash Flow tiene que contestar si la
@@ -335,6 +340,9 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
     const loCubreUnEcheq = !elegidos.some((d) => d.tipo === 'gasto') && !fletesElegidos.length && !notasElegidas.length;
     if (m === 'echeq' && loCubreUnEcheq) setModo('echeq'); else setMedio(m);
   };
+  /* Elegir la cuenta ya dice quién paga: una de Coffit es «Lo pagó Coffit»; una propia, transferencia. */
+  const pagarDesdeCoffit = (id) => { setMedio('pago_coffit'); setCuentaCoffitId(id); };
+  const pagarDesdeLaMia = (id) => { setMedio('transferencia'); setCuentaId(id); };
   const hacerEcheq = () => {
     if (elegidos.some((d) => d.tipo === 'gasto')) { toast('Un echeq cubre facturas de mercadería: los gastos se pagan con otro medio.', 'err'); return; }
     if (fletesElegidos.length) { toast('Los fletes se descuentan con un pago: destildalos para pagar con echeq.', 'err'); return; }
@@ -817,9 +825,11 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
               </select>
               {medio === 'pago_coffit' && (
                 <div className={s.hint} style={{ margin: '6px 0 0' }}>
-                  No sale plata de la empresa: lo tildado queda pagado y en la cuenta con Coffit entra <strong>a su favor</strong> por
-                  este importe, así no se le cobra. Si pagaron entre los dos, elegí acá tu medio: en las facturas con parte de
-                  Coffit se pregunta aparte quién paga esa parte.
+                  No sale plata de la empresa: {elegidos.length ? 'lo tildado queda pagado' : 'queda a cuenta del proveedor'} y en la
+                  cuenta con Coffit entra <strong>a su favor</strong> por este importe, así no se le cobra.{' '}
+                  {elegidos.length
+                    ? 'Si pagaron entre los dos, elegí acá tu medio: en las facturas con parte de Coffit se pregunta aparte quién paga esa parte.'
+                    : 'Si pagaron entre los dos, registrá un pago por cada uno, con lo que puso.'}
                 </div>
               )}
               {medio === 'echeq' && <DatosParaElBanco prov={ficha} desde={fecha} facturas={elegidos} />}
@@ -827,13 +837,13 @@ export function PagoProveedorModal({ proveedor, docs: todosLosDocs = [], presele
             {quien !== 'todo' && medio === 'transferencia' && (
               <div className={s.field}>
                 <label>¿De qué cuenta salió?</label>
-                <CuentaPropiaSelect value={cuentaId} onChange={setCuentaId} />
+                <CuentaPropiaSelect value={cuentaId} onChange={setCuentaId} onOtroNegocio={preguntaCoffit ? undefined : pagarDesdeCoffit} />
               </div>
             )}
             {medioCoffit && (
               <div className={s.field}>
                 <label>¿De qué cuenta de Coffit salió? <span className={s.req}>*</span></label>
-                <CuentaPropiaSelect negocio="coffit" value={cuentaCoffitId} onChange={setCuentaCoffitId} />
+                <CuentaPropiaSelect negocio="coffit" value={cuentaCoffitId} onChange={setCuentaCoffitId} onOtroNegocio={pagarDesdeLaMia} />
               </div>
             )}
             {quien !== 'todo' && esCambio && (

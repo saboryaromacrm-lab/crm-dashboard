@@ -43,13 +43,18 @@ export const useCuentasPropias = () => useSyncExternalStore(cuentasPropias.subsc
  * DE QUIÉN ES (0256, 10/12/2026, pedido del dueño): `negocio` dice qué cuentas
  * se ofrecen. 'sya' (lo de siempre): las de Sabor y Aroma. 'coffit': las de
  * Coffit, solo cuando el pago es «Lo pagó Coffit». El servidor rechaza cruzarlas.
+ *
+ * LAS DEL OTRO NEGOCIO (28/12/2026, pedido del dueño): con `onOtroNegocio` se
+ * ofrecen también, en su propio grupo. Elegir una no la pone en este pago: avisa
+ * con su id para que la pantalla cambie quién paga (de ahí el nombre del grupo).
  */
-export function CuentaPropiaSelect({ value, onChange, style, aMano = true, negocio = 'sya' }) {
+export function CuentaPropiaSelect({ value, onChange, style, aMano = true, negocio = 'sya', onOtroNegocio }) {
   const { cuentas, error } = useCuentasPropias();
   const { can } = usePermissions();
   const puedeCargar = can(PERMISO_CARGAR);
   const activas = (cuentas ?? []).filter((c) => c.activa && negocioDe(c) === negocio);
   const deCoffit = negocio === 'coffit';
+  const delOtro = onOtroNegocio ? (cuentas ?? []).filter((c) => c.activa && negocioDe(c) !== negocio) : [];
   const unica = activas.length === 1 ? String(activas[0].id) : '';
   const [nueva, setNueva] = useState(null);
   const [errorNueva, setErrorNueva] = useState('');
@@ -99,7 +104,7 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true, negoc
       ? <div className={s.hint} style={{ margin: 0, ...style }}>No se pudieron traer tus cuentas: {errorMsg(error)}</div>
       : <select disabled style={style}><option>Cargando tus cuentas…</option></select>;
   }
-  if (!activas.length) {
+  if (!activas.length && !delOtro.length) {
     return (
       <div className={s.hint} style={{ margin: 0, ...style }}>
         {deCoffit ? 'No hay cuentas de Coffit cargadas, así que no se pide de cuál salió.' : 'No tenés cuentas cargadas, así que no se pide de cuál salió.'}{' '}
@@ -110,13 +115,25 @@ export function CuentaPropiaSelect({ value, onChange, style, aMano = true, negoc
       </div>
     );
   }
+  const elegir = (v) => {
+    if (v === NUEVA) setNueva('');
+    else if (delOtro.some((c) => String(c.id) === v)) onOtroNegocio(v);
+    else onChange(v);
+  };
+  const opcion = (c) => <option key={c.id} value={c.id}>{c.detalle ? `${c.nombre} · ${c.detalle}` : c.nombre}</option>;
+  const grupos = [
+    { de: 'sya', titulo: 'De Sabor y Aroma', lista: deCoffit ? delOtro : activas },
+    { de: 'coffit', titulo: 'De Coffit (lo paga Coffit)', lista: deCoffit ? activas : delOtro },
+  ];
   return (
     <select
       value={value} style={style} aria-label={deCoffit ? 'De qué cuenta de Coffit salió' : 'De qué cuenta salió'}
-      onChange={(e) => (e.target.value === NUEVA ? setNueva('') : onChange(e.target.value))}
+      onChange={(e) => elegir(e.target.value)}
     >
       <option value="">{deCoffit ? '— Elegí la cuenta de Coffit —' : '— Elegí la cuenta —'}</option>
-      {activas.map((c) => <option key={c.id} value={c.id}>{c.detalle ? `${c.nombre} · ${c.detalle}` : c.nombre}</option>)}
+      {delOtro.length
+        ? grupos.map((g) => g.lista.length > 0 && <optgroup key={g.de} label={g.titulo}>{g.lista.map(opcion)}</optgroup>)
+        : activas.map(opcion)}
       {/* La que el pago ya tenía y no está entre estas (de otro negocio o desactivada): se ve, para no perderla en silencio. */}
       {value && !String(value).startsWith(A_MANO) && !activas.some((c) => String(c.id) === String(value)) && (() => {
         const c = (cuentas ?? []).find((x) => String(x.id) === String(value));
