@@ -5,6 +5,7 @@
  */
 import { iso, MESES } from '../metricas/formato.js';
 import { fechaHoraAr, horaAr } from '../../../../shared/utils/hora.js';
+import { esDeposito } from '../../../../shared/utils/conceptoProveedor.js';
 
 export const DENOMINACIONES = [20000, 10000, 2000, 1000, 500, 200, 100, 50, 20];
 /**
@@ -58,8 +59,6 @@ export const textoFiltrosReporte = (f, conceptos = [], sucursales = []) => [
   sucursales.find((x) => String(x.id) === String(f.sucursalId))?.nombre ?? '',
 ].filter(Boolean).join(' · ');
 
-/** Un concepto de depósito (16/10/2026): se reconoce por el nombre, igual que en el servidor (`esConceptoDeposito`). */
-export const esDeposito = (nombre) => String(nombre ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes('deposito');
 /** Con qué le llega al proveedor un egreso de concepto aplicado a su cuenta (igual que `medioAlProveedor` del servidor). */
 export const medioAlProveedor = (nombre) => (esDeposito(nombre) ? 'deposito' : 'efectivo');
 /** Un egreso suelto cuyo concepto se aplica a un proveedor (0226): todavía se puede pasar a su cuenta. */

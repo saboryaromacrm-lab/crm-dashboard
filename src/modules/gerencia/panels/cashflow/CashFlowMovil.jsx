@@ -893,7 +893,7 @@ function ConceptoForm({ concepto, onCerrar, onHecho, avisar }) {
         {puedeAProv && (
           <label className={c.campo} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <input type="checkbox" checked={aProv} onChange={(e) => setAProv(e.target.checked)} style={{ width: 22, height: 22 }} />
-            <span>Se aplica a un proveedor (al sacar plata se ofrece pasarla a su cuenta)</span>
+            <span>Se aplica a un proveedor (al sacar plata hay que elegir cuál)</span>
           </label>
         )}
         {error && <Aviso tono="error">{error}</Aviso>}

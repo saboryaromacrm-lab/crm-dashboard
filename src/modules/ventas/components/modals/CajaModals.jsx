@@ -17,6 +17,7 @@ import { useTildeControlar, useUmbralControlar } from '@modules/gerencia/panels/
 import { diaEnPalabras, hoyLocal, rendirDesdeHasta } from '@shared/utils/plazoCaja.js';
 import { EmpleadoAdelanto, MesSueldo } from '@shared/components/EmpleadoAdelanto.jsx';
 import { horaAr } from '@shared/utils/hora.js';
+import { pideDestinoDeposito, pideProveedor } from '@shared/utils/conceptoProveedor.js';
 
 const norm = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
@@ -237,8 +238,9 @@ export function AbrirCajaModal({ onChange }) {
  *   · Pago a proveedor — la plata queda A CUENTA de un proveedor del padrón,
  *     esperando la factura. Es el caso "llegó el pedido y le pagué al
  *     repartidor": la cajera no carga factura, solo registra el pago.
- *   · Un concepto que «se aplica a un proveedor» (0226) ofrece lo mismo: se
- *     tilda y pide el proveedor; el pago lleva el nombre del concepto.
+ *   · Un concepto que «se aplica a un proveedor» (0226): el proveedor es
+ *     obligatorio (29/12/2026) y el pago lleva el nombre del concepto. Si es un
+ *     depósito, primero hay que decir si fue a un proveedor o a una cuenta nuestra.
  */
 export function MovimientoCajaModal({ cajaSesionId, onChange }) {
   const { ctx, act, closeModal, toast, operadorId } = useVentas();
@@ -266,12 +268,13 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
   const { data: conceptosData, loading: cargandoConceptos } = useResource('caja-conceptos', () => ventasApi.conceptosCaja());
   const conceptos = (conceptosData ?? []).filter((c) => c.tipo === tipo);
   const concepto = conceptos.find((c) => c.id === Number(conceptoId));
-  const cambiarTipo = (v) => { setTipo(v); setConceptoId(''); };
-  /* Concepto que se aplica a un proveedor (0226): tildado, es un pago a ese proveedor con el nombre del concepto. */
-  const [alProveedor, setAlProveedor] = useState(false);
+  /* A quién fue un depósito: '' (sin contestar), 'proveedor' o 'propia'. */
+  const [destinoDeposito, setDestinoDeposito] = useState('');
+  const elegirConcepto = (v) => { setConceptoId(v); setDestinoDeposito(''); };
+  const cambiarTipo = (v) => { setTipo(v); elegirConcepto(''); };
   const conConcepto = !(tipo === 'egreso' && destino === 'proveedor');
-  const conceptoAlProveedor = conConcepto && tipo === 'egreso' && !!concepto?.aplicaProveedor;
-  const esPagoProveedor = tipo === 'egreso' && (destino === 'proveedor' || (conceptoAlProveedor && alProveedor));
+  const pideDestino = conConcepto && pideDestinoDeposito(concepto);
+  const esPagoProveedor = !conConcepto || pideProveedor(concepto) || (pideDestino && destinoDeposito === 'proveedor');
   /* Adelanto de sueldo (0221): a qué empleado, obligatorio. */
   const [personalId, setPersonalId] = useState('');
   const esAdelanto = !esPagoProveedor && !!concepto?.esAdelanto;
@@ -339,13 +342,14 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
    * pago igual al mismo proveedor; el siguiente "Sí" lo confirma a propósito. */
   const [gemelo, setGemelo] = useState(null);
   const enviando = useRef(false);
-  const firma = [tipo, destino, importe, motivo, conceptoId, alProveedor, tipoProveedor, proveedorId, referencia, fleteVale, personalId, sueldoMes].join('|');
+  const firma = [tipo, destino, importe, motivo, conceptoId, destinoDeposito, tipoProveedor, proveedorId, referencia, fleteVale, personalId, sueldoMes].join('|');
   const firmaConfirmada = useRef('');
   if (confirmando && firmaConfirmada.current !== firma) { setConfirmando(false); setGemelo(null); }
 
   const validar = () => {
     if (!(Number(importe) > 0)) { toast('El importe tiene que ser mayor a 0.', 'err'); return false; }
     if (conConcepto && concepto?.pideDetalle && !motivo.trim()) { toast(`Escribí la descripción: «${concepto.nombre}» la pide.`, 'err'); return false; }
+    if (pideDestino && !destinoDeposito) { toast('Elegí si el depósito fue a un proveedor o a una cuenta nuestra.', 'err'); return false; }
     if (esPagoProveedor) {
       if (!proveedorId) { toast('Elegí a qué proveedor se le pagó.', 'err'); return false; }
     } else {
@@ -409,6 +413,7 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
         tipo, importe: r2(importe), conceptoId: concepto.id, detalle: motivo.trim(),
         ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}),
         ...(esSueldo ? { sueldoMes } : {}),
+        ...(pideDestino ? { aMiCuenta: true } : {}),
         usuarioId: ctx.usuarioId ?? undefined,
         // El relevo (0088): el movimiento manual lo firma quien está en la caja.
         operadorId: operadorId ?? undefined,
@@ -486,7 +491,7 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
       {conConcepto && (
         <div className={s.field}>
           <label>Concepto <span className={s.req}>*</span></label>
-          <select value={conceptoId} onChange={(e) => setConceptoId(e.target.value)} disabled={cargandoConceptos && !conceptosData}>
+          <select value={conceptoId} onChange={(e) => elegirConcepto(e.target.value)} disabled={cargandoConceptos && !conceptosData}>
             <option value="">{cargandoConceptos && !conceptosData ? 'Cargando…' : 'Elegí el concepto'}</option>
             {conceptos.map((c) => (
               <option key={c.id} value={c.id}>{c.nombre}{c.clase === 'gasto' ? ` (gasto · ${c.gastoCategoria})` : ''}</option>
@@ -502,12 +507,17 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
               Es un gasto: se carga también en <strong>Gastos</strong> ({concepto.gastoCategoria}), pagado con el efectivo de este turno.
             </div>
           )}
-          {conceptoAlProveedor && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, margin: '8px 0 0' }}>
-              <input type="checkbox" checked={alProveedor} onChange={(e) => setAlProveedor(e.target.checked)} />
-              Es un pago a un proveedor: queda a su cuenta
-            </label>
-          )}
+        </div>
+      )}
+
+      {pideDestino && (
+        <div className={s.field}>
+          <label htmlFor="caja-deposito-destino">¿A quién fue el depósito? <span className={s.req}>*</span></label>
+          <select id="caja-deposito-destino" value={destinoDeposito} onChange={(e) => setDestinoDeposito(e.target.value)}>
+            <option value="">Elegí</option>
+            <option value="proveedor">A un proveedor (queda en su cuenta)</option>
+            <option value="propia">A una cuenta nuestra</option>
+          </select>
         </div>
       )}
 
@@ -533,8 +543,8 @@ export function MovimientoCajaModal({ cajaSesionId, onChange }) {
               ))}
             </select>
             <div className={s.hint} style={{ margin: '6px 0 0' }}>
-              Tiene que estar en el padrón. Si no está, registralo como movimiento común: ese
-              egreso no se puede aplicar después a una factura.
+              Si no está en la lista, pedí que lo carguen en Proveedores. Si hay que pagarle ya,
+              registralo como «Otro egreso» y avisá: ese egreso no queda en su cuenta.
             </div>
           </div>
 
@@ -1781,10 +1791,11 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
   /*
    * Con concepto, como cualquier movimiento de caja (0192). Los de gasto no se
    * ofrecen: el gasto olvidado se carga en Gastos y acá su egreso («Otro egreso»).
+   * El pago a un proveedor tampoco (29/12/2026): va a su cuenta, en Proveedores.
    */
   const [conceptoId, setConceptoId] = useState('');
   const { data: conceptosData } = useResource('caja-conceptos', () => ventasApi.conceptosCaja());
-  const conceptos = (conceptosData ?? []).filter((c) => c.tipo === tipo && c.clase !== 'gasto');
+  const conceptos = (conceptosData ?? []).filter((c) => c.tipo === tipo && c.clase !== 'gasto' && !pideProveedor(c));
   const concepto = conceptos.find((c) => c.id === Number(conceptoId));
   /* Adelanto de sueldo (0221): a qué empleado, obligatorio. */
   const [personalId, setPersonalId] = useState('');
@@ -1792,16 +1803,20 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
   /* Pago de sueldo (9/12/2026): a qué empleado y de qué mes, obligatorios. */
   const [sueldoMes, setSueldoMes] = useState('');
   const esSueldo = !!concepto?.esSueldo;
+  /* Un depósito: solo si fue a una cuenta nuestra. */
+  const [aMiCuenta, setAMiCuenta] = useState(false);
+  const pideDestino = pideDestinoDeposito(concepto);
   const n = Number(importe);
   const valido = Number.isFinite(n) && n > 0;
   const difAntes = Number(sesion.diferencia) || 0;
   const difDespues = valido ? r2(difAntes + (tipo === 'egreso' ? n : -n)) : difAntes;
-  const sc = useSegundaConfirmacion(`${tipo}|${importe}|${conceptoId}|${motivo}|${personalId}|${sueldoMes}`);
+  const sc = useSegundaConfirmacion(`${tipo}|${importe}|${conceptoId}|${motivo}|${personalId}|${sueldoMes}|${aMiCuenta}`);
   const confirmar = () => sc.clic(
     () => {
       setError('');
       if (!valido) { setError('Escribí el importe.'); return false; }
       if (!concepto) { setError('Elegí el concepto.'); return false; }
+      if (pideDestino && !aMiCuenta) { setError('Si el depósito fue a un proveedor, cargá el pago en su cuenta y asentá acá el egreso con «Otro egreso». Si fue a una cuenta nuestra, tildalo.'); return false; }
       if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
       if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
       if (esSueldo && !sueldoMes) { setError('Elegí qué se paga: el sueldo de qué mes o el aguinaldo.'); return false; }
@@ -1813,6 +1828,7 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
         const r = await ventasApi.movimientoPosterior(sesion.id, {
           tipo, importe: n, conceptoId: concepto.id, detalle: motivo.trim(), confirmado: true,
           ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}), ...(esSueldo ? { sueldoMes } : {}),
+          ...(pideDestino ? { aMiCuenta } : {}),
         });
         toast(`${tipo === 'egreso' ? 'Egreso' : 'Ingreso'} asentado en el turno #${sesion.id}. Diferencia del cierre: ${money(r.sesion.diferencia)}.`, 'ok');
         onHecho();
@@ -1838,13 +1854,19 @@ function MovimientoPosterior({ sesion, onHecho, onCancelar }) {
       </div>
       <div className={s.field}>
         <label>Concepto <span className={s.req}>*</span></label>
-        <select value={conceptoId} onChange={(e) => setConceptoId(e.target.value)}>
+        <select value={conceptoId} onChange={(e) => { setConceptoId(e.target.value); setAMiCuenta(false); }}>
           <option value="">Elegí el concepto</option>
           {conceptos.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
         <div className={s.hint} style={{ margin: '6px 0 0' }}>
-          Los conceptos de gasto no van acá: el gasto olvidado se carga en Gastos (pagado) y acá su egreso, por ejemplo con «Otro egreso».
+          Un gasto o un pago a un proveedor olvidado se carga en Gastos o en la cuenta del proveedor (pagado, sin caja) y acá solo su egreso, con «Otro egreso».
         </div>
+        {pideDestino && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, margin: '8px 0 0' }}>
+            <input type="checkbox" checked={aMiCuenta} onChange={(e) => setAMiCuenta(e.target.checked)} />
+            Fue a una cuenta nuestra, no a un proveedor
+          </label>
+        )}
       </div>
       {(esAdelanto || esSueldo) && (
         <div className={s.field}>

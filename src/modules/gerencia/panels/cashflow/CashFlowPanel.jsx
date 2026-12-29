@@ -38,8 +38,9 @@ import { diasDelTurno, textoCajaVencida } from '@shared/utils/plazoCaja.js';
 import { MisCuentas } from './MisCuentas.jsx';
 import { EmpleadoAdelanto, MesSueldo } from '@shared/components/EmpleadoAdelanto.jsx';
 import { useTildeControlar, useUmbralControlar } from './tildeControlar.js';
-import { ANULABLES, DENOMINACIONES, DENOMINACIONES_A_CONTAR, FILTROS_REPORTE_VACIOS, conSigno, aplicableAProveedor, DONDE, DONDE_A_CAMPOS, donde, esConceptoCambio, esDeposito, medioAlProveedor, MEDIO, NOTA_ESTA_TODO, ORIGENES_REPORTE, hayFiltrosReporte, qsFiltrosReporte, textoFiltrosReporte, ORIGEN, diasDesde, etiquetaPeriodo, fechaCorta, fechaHora, fechaHoraSinDia, fechaIso, hoy, primerDiaMes, queEs, textoAnular, tituloPeriodo } from './formato.js';
+import { ANULABLES, DENOMINACIONES, DENOMINACIONES_A_CONTAR, FILTROS_REPORTE_VACIOS, conSigno, aplicableAProveedor, DONDE, DONDE_A_CAMPOS, donde, esConceptoCambio, medioAlProveedor, MEDIO, NOTA_ESTA_TODO, ORIGENES_REPORTE, hayFiltrosReporte, qsFiltrosReporte, textoFiltrosReporte, ORIGEN, diasDesde, etiquetaPeriodo, fechaCorta, fechaHora, fechaHoraSinDia, fechaIso, hoy, primerDiaMes, queEs, textoAnular, tituloPeriodo } from './formato.js';
 import { BuscadorProveedor } from '@shared/components/BuscadorProveedor.jsx';
+import { esDeposito, pideDestinoDeposito, pideProveedor } from '@shared/utils/conceptoProveedor.js';
 import { DEPOSITO_SIN_PEDIR, QueLoDeposite, faltaParaPedir, pedirDeposito } from '@modules/depositos/components/QueLoDeposite.jsx';
 
 export { Diferencia } from './Diferencia.jsx';
@@ -722,10 +723,11 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   /*
    * Cada forma de sacar ofrece lo suyo: en efectivo, todo menos el concepto que
    * ya es un cambio («… (efectivo por transferencia)»); por cambio, todo menos
-   * un depósito, que es el efectivo que llevás vos al banco.
+   * un depósito, que es el efectivo que llevás vos al banco, y el pago a un
+   * proveedor, que ahí es el tilde «Le transfirió a un proveedor».
    */
   const conceptosDe = (forma) => (tipo !== 'egreso' ? opciones
-    : opciones.filter((c) => (forma === 'cambio' ? !esDeposito(c.nombre) : !esConceptoCambio(c.nombre))));
+    : opciones.filter((c) => (forma === 'cambio' ? !esDeposito(c.nombre) && !pideProveedor(c) : !esConceptoCambio(c.nombre))));
   const [conceptoId, setConceptoId] = useState(conceptosDe('efectivo')[0]?.id ?? '');
   const [importe, setImporte] = useState('');
   const [fecha, setFecha] = useState(hoy());
@@ -734,8 +736,10 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   const [personalId, setPersonalId] = useState('');
   const [sueldoMes, setSueldoMes] = useState('');
   const [error, setError] = useState('');
-  /* Un concepto que se aplica a un proveedor (0226; antes solo el depósito) o un cambio: el paso siguiente es el pago, con este importe. */
+  /* Un cambio que va a un proveedor: el paso siguiente es el pago, con este importe. */
   const [aProveedor, setAProveedor] = useState(false);
+  /* A quién fue un depósito: '' (sin contestar), 'proveedor' o 'propia'. */
+  const [destinoDeposito, setDestinoDeposito] = useState('');
   const [alProveedor, setAlProveedor] = useState(false);
   /* «Depósito a proveedor» (17/12/2026, pedido del dueño): el botón «Pagar a un proveedor» de afuera se sacó; desde acá se va directo al pago, ya con depósito. */
   const [depositoDirecto, setDepositoDirecto] = useState(false);
@@ -761,14 +765,22 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   ];
   const provGasto = String(conceptoId).startsWith('prov:') ? provsGasto.find((p) => `prov:${p.id}` === conceptoId) ?? null : null;
   const concepto = provGasto ? null : lista.find((c) => c.id === Number(conceptoId));
-  const aplicable = tipo === 'egreso' && !esCambio && !!concepto?.aplicaProveedor;
+  /*
+   * EL PROVEEDOR ES OBLIGATORIO (29/12/2026, pedido del dueño): un concepto que
+   * se aplica a un proveedor (0226) sigue siempre al pago; un depósito pregunta
+   * antes si fue a un proveedor o a una cuenta tuya.
+   */
+  const pideDestino = !esCambio && pideDestinoDeposito(concepto);
+  const conceptoAProv = !esCambio && (pideProveedor(concepto) || (pideDestino && destinoDeposito === 'proveedor'));
   /* Un cambio que va a un proveedor no lleva concepto: es un pago a proveedor, a su cuenta. Un proveedor de gastos, tampoco. */
-  const aProv = ((aplicable || esCambio) && aProveedor) || !!provGasto;
   const cambioAProv = esCambio && aProveedor;
+  const aProv = conceptoAProv || cambioAProv || !!provGasto;
   /* Al pasar a cambio se propone «Cambio a mi cuenta»; al volver a efectivo, el primero que corresponde. */
   const cambiarComo = (v) => {
     setComo(v);
-    setAProveedor(false);
+    /* «Pago proveedor» en efectivo pasa a ser «Le transfirió a un proveedor». */
+    setAProveedor(v === 'cambio' && conceptoAProv);
+    setDestinoDeposito('');
     const nueva = conceptosDe(v);
     const propuesto = v === 'cambio' ? nueva.find((c) => esConceptoCambio(c.nombre)) : nueva.find((c) => c.id === Number(conceptoId));
     /* El proveedor de gastos elegido sigue elegido: se le paga igual, en efectivo o por transferencia. */
@@ -777,10 +789,11 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
   const esAdelanto = !cambioAProv && !!concepto?.esAdelanto;
   /* Pago de sueldo (9/12/2026): a qué empleado y de qué mes, obligatorios. */
   const esSueldo = !cambioAProv && !!concepto?.esSueldo;
-  const sc = useSegundaConfirmacion(`${conceptoId}|${importe}|${fecha}|${detalle}|${como}|${cambioPor}|${cambioCuenta}|${personalId}|${sueldoMes}`);
+  const sc = useSegundaConfirmacion(`${conceptoId}|${importe}|${fecha}|${detalle}|${como}|${cambioPor}|${cambioCuenta}|${personalId}|${sueldoMes}|${destinoDeposito}`);
   const valido = () => {
     setError('');
     if (!cambioAProv && !concepto && !provGasto) { setError('Elegí el concepto o el proveedor de gastos.'); return false; }
+    if (pideDestino && !destinoDeposito) { setError('Elegí a quién fue el depósito: a un proveedor o a una cuenta tuya.'); return false; }
     if (esAdelanto && !personalId) { setError('Elegí a qué empleado se le dio el adelanto.'); return false; }
     if (esSueldo && !personalId) { setError('Elegí a qué empleado se le pagó el sueldo.'); return false; }
     if (esSueldo && !sueldoMes) { setError('Elegí qué se paga: el sueldo de qué mes o el aguinaldo.'); return false; }
@@ -800,6 +813,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
           tipo, conceptoId: concepto.id, importe: n, fecha, detalle: detalle.trim(), confirmado: true,
           ...(esAdelanto || esSueldo ? { personalId: Number(personalId) } : {}),
           ...(esSueldo ? { sueldoMes } : {}),
+          ...(pideDestino ? { aMiCuenta: true } : {}),
           ...(esCambio ? { cambioPor: cambioPor.trim(), cambioCuenta: cambioCuenta.trim() } : {}),
         });
         avisar('ok', `${tipo === 'ingreso' ? 'Ingreso' : 'Egreso'} registrado. Efectivo en mano: ${money(r.saldo)}.`);
@@ -872,7 +886,7 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
             <BuscadorProveedor
               proveedores={opcionesConcepto} value={conceptoId} vacio="Elegí…" ariaLabel="Concepto"
               placeholder={tipo === 'egreso' && provsGasto.length ? 'Escribí el concepto o el proveedor…' : 'Escribí el concepto…'}
-              onChange={(v) => { setConceptoId(v); setAProveedor(false); }}
+              onChange={(v) => { setConceptoId(v); setAProveedor(false); setDestinoDeposito(''); }}
             />
           </Campo>
         )}
@@ -901,15 +915,16 @@ export function MovimientoModal({ tipo, conceptos, saldo, onCerrar, onHecho, avi
         <Campo label="Fecha"><input type="date" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} /></Campo>
         <Campo label={!cambioAProv && concepto?.pideDetalle ? 'Detalle *' : 'Detalle'}><input maxLength={300} value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder={!cambioAProv && concepto?.pideDetalle ? 'Obligatorio: qué fue' : 'Opcional: para qué, a quién'} /></Campo>
       </div>
-      {aplicable && (
-        <div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-            <input type="checkbox" checked={aProveedor} onChange={(e) => setAProveedor(e.target.checked)} />
-            {esDeposito(concepto.nombre) ? 'Aplicar este depósito a un proveedor' : 'Es un pago a un proveedor: aplicarlo a su cuenta'}
-          </label>
-          <div className={s.hint} style={{ margin: '4px 0 0 26px' }}>Queda en su cuenta: en el paso siguiente tildás qué facturas paga y el resto queda a cuenta.</div>
-        </div>
+      {pideDestino && (
+        <Campo label="¿A quién fue el depósito? *">
+          <select value={destinoDeposito} onChange={(e) => { setDestinoDeposito(e.target.value); setError(''); }}>
+            <option value="">Elegí</option>
+            <option value="proveedor">A un proveedor (queda en su cuenta)</option>
+            <option value="propia">A una cuenta mía</option>
+          </select>
+        </Campo>
       )}
+      {conceptoAProv && <div className={s.hint} style={{ margin: '0 0 12px' }}>En el paso siguiente elegís el proveedor y tildás qué facturas paga; el resto queda a cuenta.</div>}
       {tipo === 'egreso' && <Disponible saldo={saldo} importe={n > 0 ? n : 0} fecha={fecha} />}
       <AvisoSegundaConfirmacion {...sc}>
         {tipo === 'ingreso' ? 'Entra' : 'Sale'} <strong>{money(n || 0)}</strong> {tipo === 'ingreso' ? 'a' : 'de'} tu caja por <strong>{concepto?.nombre ?? '—'}</strong> el <Fecha v={fecha} corta />.
@@ -1303,7 +1318,7 @@ function Conceptos({ conceptos, bump, avisar }) {
   const grupos = [['egreso', 'Egresos (plata que sacás)'], ['ingreso', 'Ingresos (plata que entra, aparte de los sobres)']];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <Bloque titulo="Nuevo concepto" sub="Un concepto es el motivo del movimiento. Es la MISMA lista para tu Cash Flow y para los ingresos y egresos de la caja de los locales: elegí dónde se usa cada uno. «Movimiento de plata» (retiro, depósito en el banco) no es un gasto del negocio; «Gasto» se carga también en Gastos, en su rubro, y entra en la rentabilidad (desde la caja de un local, pagado con el efectivo de ese turno). «Se aplica a un proveedor» (un depósito en su cuenta, el proveedor que pasa a cobrar por el local): al sacar plata con ese concepto se ofrece pasarla a la cuenta de un proveedor.">
+      <Bloque titulo="Nuevo concepto" sub="Un concepto es el motivo del movimiento. Es la MISMA lista para tu Cash Flow y para los ingresos y egresos de la caja de los locales: elegí dónde se usa cada uno. «Movimiento de plata» (retiro, depósito en el banco) no es un gasto del negocio; «Gasto» se carga también en Gastos, en su rubro, y entra en la rentabilidad (desde la caja de un local, pagado con el efectivo de ese turno). «Se aplica a un proveedor» (un depósito en su cuenta, el proveedor que pasa a cobrar por el local): al sacar plata con ese concepto hay que elegir el proveedor, y queda en su cuenta.">
         <div className={s.toolbar}>
           <input value={nombre} maxLength={60} placeholder="Nombre del concepto" onChange={(e) => setNombre(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && crear()} />
           <select className={s['select-inline']} value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="egreso">Egreso</option><option value="ingreso">Ingreso</option></select>
@@ -1326,7 +1341,7 @@ function Conceptos({ conceptos, bump, avisar }) {
             <input type="checkbox" checked={pide} onChange={(e) => setPide(e.target.checked)} /> Pide descripción
           </label>
           {tipo === 'egreso' && clase === 'movimiento' && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }} title="Al sacar plata con este concepto se ofrece aplicarla a la cuenta de un proveedor">
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }} title="Al sacar plata con este concepto hay que elegir el proveedor (en un depósito, o decir que fue a una cuenta propia)">
               <input type="checkbox" checked={aProv} onChange={(e) => setAProv(e.target.checked)} /> Se aplica a un proveedor
             </label>
           )}
@@ -1361,9 +1376,9 @@ function Conceptos({ conceptos, bump, avisar }) {
                     <>
                       Movimiento de plata
                       {!esConceptoCambio(c.nombre) && (
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 4 }} title="Al sacar plata con este concepto se ofrece aplicarla a la cuenta de un proveedor">
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 4 }} title="Al sacar plata con este concepto hay que elegir el proveedor (en un depósito, o decir que fue a una cuenta propia)">
                           <input type="checkbox" checked={!!c.aplicaProveedor}
-                            onChange={(e) => guardar(() => httpClient.patch(`/cashflow/conceptos/${c.id}`, { aplicaProveedor: e.target.checked }), e.target.checked ? 'Listo: se puede aplicar a un proveedor.' : 'Ya no se ofrece aplicarlo a un proveedor.')} />
+                            onChange={(e) => guardar(() => httpClient.patch(`/cashflow/conceptos/${c.id}`, { aplicaProveedor: e.target.checked }), e.target.checked ? 'Listo: ahora pide el proveedor.' : 'Ya no pide el proveedor.')} />
                           Se aplica a un proveedor
                         </label>
                       )}
