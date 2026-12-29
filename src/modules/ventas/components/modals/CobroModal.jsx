@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '@shared/utils/classNames.js';
 import { useVentas } from '../../context/VentasContext.jsx';
 import { useResource } from '../../hooks/useResource.js';
-import { ventasApi } from '../../services/ventas.api.js';
+import { errorMsg, ventasApi } from '../../services/ventas.api.js';
+import { cobrar, ULTIMO_TICKET } from '../../offline/cola.js';
+import { esLocal } from '../../offline/ventaLocal.js';
+import { useEnLinea } from '@core/offline/conexion.js';
 import { MEDIOS_PAGO, nroComprobante } from '../../domain/constants.js';
 import { faltaPorMedios, mediosPermitidos, r2 } from '../../domain/pos.js';
 import { sugerirImporteCuenta, validarTransferenciaProveedor } from '../../domain/cuentasProveedor.js';
@@ -54,6 +57,11 @@ import { horaAr } from '@shared/utils/hora.js';
  * su comprobante y la diferencia sale del cajón como vuelto. El servidor deja
  * ese vuelto como un egreso del turno atado a la venta, y a la cuenta disponible
  * (o a Mercado Pago) le cuenta lo transferido completo.
+ *
+ * SIN INTERNET (29/12/2026): se cobra igual, al contado, y la venta queda en esta
+ * PC hasta que vuelve la conexión (`offline/cola.js`). No van los medios que hay
+ * que consultar en el momento: el QR de Mercado Pago, la transferencia a un
+ * proveedor, la cuenta corriente y el cambio.
  */
 const TERC = 'transferencia_proveedor';
 /** El medio de pantalla del cobro por QR de Mercado Pago (0126). */
@@ -69,9 +77,12 @@ export function CobroModal({
   descuentosMedio = [], onSacarDescuentos = null, cambioDescuento = null, onCambiarDescuento = null,
   ofertasMedio = null, onSacarOfertas = null,
   cambio = null, cambioSinUsar = null,
+  /** `{ directo, venta, ticket }`: lo que se cobra, para `cobrar()` (ver `offline/cola.js`). */
+  guardado,
 }) {
-  const { getCliente, config, ctx, closeModal, toast, operadorId } = useVentas();
+  const { getCliente, config, closeModal, toast, operadorId } = useVentas();
   const cliente = getCliente(clienteId);
+  const sinInternet = !useEnLinea();
   /*
    * PRECIO MAYORISTA EN EL TICKET (1/10/2026): se cobra solo con sus medios
    * ("efectivo y transferencia") y al contado. `mayorista` = { medios,
@@ -208,10 +219,11 @@ export function CobroModal({
     }
     // El descuento que exige medios deja solo esos (aunque no estén entre los habilitados: lo pide el dueño).
     if (mediosDescuento) base = mediosDescuento.filter((m) => MEDIOS_PAGO[m]);
+    if (sinInternet) base = base.filter((m) => m !== TERC);
     // El QR de Mercado Pago se guarda como «QR / billetera».
     const qrSirve = mediosDescuento ? mediosDescuento.includes('qr') : (!todoMayorista || soloMayorista.includes('qr'));
-    return cajaMp && qrSirve ? [...base, QR_MP] : base;
-  }, [config.mediosPago, cajaMp, soloMayorista, todoMayorista, mediosDescuento?.join(',')]);
+    return cajaMp && qrSirve && !sinInternet && guardado.directo ? [...base, QR_MP] : base;
+  }, [config.mediosPago, cajaMp, soloMayorista, todoMayorista, mediosDescuento?.join(','), sinInternet, guardado.directo]);
 
   /*
    * EL RECARGO POR CUOTAS (0100). El total que se cobra deja de ser el de la
@@ -393,6 +405,7 @@ export function CobroModal({
 
   // Si la pantalla se recargó con un cobro en curso, se retoma.
   useEffect(() => {
+    if (esLocal(ventaId)) return undefined;
     let vivo = true;
     ventasApi.mpCobroDeVenta(ventaId)
       .then((c) => { if (vivo && c && ['esperando', 'procesando', 'error'].includes(c.estado)) setCobroQr(c); })
@@ -517,7 +530,7 @@ export function CobroModal({
     }
     // Ticket automático (se apaga en Sistema › Impresión). El último queda
     // guardado para "Reimprimir" desde la registradora.
-    try { localStorage.setItem('crm_ultimo_ticket', String(venta.id)); } catch { /* privado */ }
+    if (!venta.enLaPc) { try { localStorage.setItem(ULTIMO_TICKET, String(venta.id)); } catch { /* privado */ } }
     /*
      * DE ACÁ EN ADELANTE LA VENTA YA ESTÁ HECHA, y lo que falla es el papel.
      *
@@ -593,16 +606,29 @@ export function CobroModal({
     }
     // Con QR de Mercado Pago no se confirma acá: el monto va al QR y la venta se cierra sola cuando entra el pago.
     if (montoQrMp > 0) { await iniciarCobroQr(tipo); return; }
+    if (sinInternet) {
+      const espera = condicionPago !== 'contado' ? 'La cuenta corriente'
+        : pagoNc.length ? 'Usar una nota de crédito'
+          : pagos.some((x) => x.medio === TERC) ? 'La transferencia a un proveedor' : '';
+      if (espera) { toast(`${espera} necesita internet: elegí otra forma de pago o esperá a que vuelva.`, 'err'); return; }
+      /* Al subirla, ARCA la rechazaría y ya no habría a quién pedirle el DNI. */
+      const tope = Number(config.topeSinIdentificar) || 0;
+      if (tipo === 'factura' && cliente?.esConsumidorFinal && !aCuit && tope > 0 && totalFinal > tope) {
+        toast(`Por más de ${money(tope)} ARCA pide el DNI o CUIT: elegí el cliente antes de facturar.`, 'err');
+        return;
+      }
+    }
     enviandoRef.current = true;
     setEnviando(true);
     try {
-      let venta;
-      try {
-        venta = await ventasApi.confirmarVenta(ventaId, {
+      const venta = await cobrar({
+        ...guardado,
+        total: totalFinal,
+        factura: tipo === 'factura' && !facturaInterna,
+        cobro: {
           tipo,
           condicionPago,
           cajaSesionId: cajaSesionId ?? undefined,
-          usuarioId: ctx.usuarioId ?? undefined,
           // El relevo (0088): el cobro queda firmado por quien está en la caja.
           operadorId: operadorId ?? undefined,
           observaciones,
@@ -621,72 +647,11 @@ export function CobroModal({
             }))]
             : [],
           ...(sobraNc > 0.009 ? { sobranteCambio: sobrante } : {}),
-        });
-      } catch (e1) {
-        /*
-         * NO LLEGÓ LA RESPUESTA ≠ LA VENTA NO SE HIZO.
-         *
-         * El cliente corta a los 20 segundos (`timeoutMs`), y facturar llama a
-         * ARCA — pedir un ticket de acceso nuevo ya son unos 10. Colgada de los
-         * datos del celular, pasarse es normal. Cuando eso ocurre el navegador
-         * corta pero **el servidor no se entera y termina la venta igual**, con
-         * CAE incluido si alcanzó a pedirlo.
-         *
-         * Antes acá caía el mismo cartel que un rechazo de verdad ("No se pudo
-         * registrar la venta"), así que la cajera no podía distinguir "no
-         * salió" de "salió y no me enteré" — y con el cliente enfrente lo
-         * natural es rehacerla, que es como se termina con la venta duplicada,
-         * el stock descontado dos veces y DOS CAE para la misma compra. La
-         * duplicación no era técnica sino humana, inducida por el mensaje.
-         *
-         * Así que no se adivina: se le PREGUNTA al servidor cómo quedó el
-         * ticket. Los tres finales posibles se dicen con todas las letras, y el
-         * único que pide acción es el del medio.
-         */
-        if (!e1?.sinRespuesta) throw e1;
-        toast('Se cortó la conexión: averiguando si la venta salió. No toques nada.', 'ok');
-        /*
-         * SE PREGUNTA VARIAS VECES, no una.
-         *
-         * Que el navegador haya cortado a los 20 s no quiere decir que el
-         * servidor haya terminado: puede seguir esperando a ARCA o a un candado
-         * unos segundos más. Preguntando una sola vez se vería "borrador" y se
-         * diría "no salió" **justo antes de que salga** — el peor momento
-         * posible para mandarla a rehacer la venta.
-         *
-         * Cuatro intentos cada 2 s. Si igual se le escapa y la cajera rehace el
-         * cobro, el candado de `confirmar` en la API es la red de abajo: el
-         * segundo cobro se rechaza en vez de duplicar la venta.
-         */
-        let comoQuedo = null;
-        for (let intento = 0; intento < 4; intento += 1) {
-          try { comoQuedo = await ventasApi.venta(ventaId); } catch { comoQuedo = null; }
-          if (comoQuedo && comoQuedo.estado !== 'borrador') break;
-          if (intento < 3) await new Promise((r) => { setTimeout(r, 2000); });
-        }
-
-        if (!comoQuedo) {
-          // Sigue sin haber conexión: NO sabemos. Es el único caso donde el
-          // peor consejo posible sería "volvé a cobrarla".
-          toast(
-            'Se cortó la conexión y todavía no se puede averiguar si la venta salió. '
-            + 'NO la rehagas: buscala en Ventas cuando vuelva internet.',
-            'err',
-          );
-          return;
-        }
-        if (comoQuedo.estado === 'borrador') {
-          toast('Se cortó la conexión y la venta no llegó a registrarse: el ticket sigue abierto, cobralo de nuevo.', 'err');
-          return;
-        }
-        // Estaba hecha. Se sigue con ella como si la respuesta hubiera llegado:
-        // imprime el ticket y cierra la venta en pantalla.
-        venta = comoQuedo;
-        toast('Se cortó la conexión, pero la venta ya se había registrado. Se sigue con esa — no la rehagas.', 'ok');
-      }
+        },
+      });
       await finalizar(venta, tipo);
     } catch (e) {
-      toast(e?.data?.message || 'No se pudo registrar la venta.', 'err');
+      toast(errorMsg(e), 'err');
     } finally {
       enviandoRef.current = false;
       setEnviando(false);
@@ -853,6 +818,12 @@ export function CobroModal({
       </div>
       {/* 0124: esta sucursal todavía no factura con ARCA. Se dice ANTES de
           apretar, para que nadie le prometa al cliente una factura con CAE. */}
+      {sinInternet && (
+        <div className={cx(s.callout, s.warn)} style={{ margin: '6px 0 var(--crm-space-3)' }}>
+          <strong>Sin internet: podés cobrar igual.</strong> La venta queda guardada en este equipo y se sube sola cuando vuelva.
+          {!facturaInterna && ' Si facturás, el cliente se lleva un comprobante provisorio y la factura se emite al subirla.'}
+        </div>
+      )}
       {facturaInterna && (
         <div className={s.hint} style={{ margin: '4px 0 0' }}>
           Esta sucursal todavía no factura con ARCA: <strong>Facturar</strong> emite un comprobante interno, sin CAE.
@@ -1023,7 +994,7 @@ export function CobroModal({
       {/* El selector solo existe cuando hay algo que elegir: cliente con cta. cte.
           Con precio mayorista también (1/10/2026): se fía y se cobra con sus medios.
           Con un descuento que exige medio, no: ese descuento es al contado. */}
-      {ctaCteDisponible && !descuentosMedio.length && !hayOfertasMedio && !cambio && (
+      {ctaCteDisponible && !(sinInternet && condicionPago === 'contado') && !descuentosMedio.length && !hayOfertasMedio && !cambio && (
         <div style={{ display: 'flex', gap: 10, marginBottom: 'var(--crm-space-3)' }}>
           <Btn
             variant={condicionPago === 'contado' ? 'btn-primary' : 'btn-ghost'}

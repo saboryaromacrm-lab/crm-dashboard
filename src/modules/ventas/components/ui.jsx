@@ -13,6 +13,7 @@ import { Pill, s } from '@modules/productos/components/ui.jsx';
 import {
   CONDICIONES_IVA, ESTADOS_COBRANZA, ESTADOS_VENTA, TIPOS_VENTA,
 } from '../domain/constants.js';
+import { codigoDe } from '../offline/ventaLocal.js';
 
 export {
   Table, TablaMovil, PanelHead, Stat, Pill, Btn, usePaginado, usePaginadoServidor, Paginador, s,
@@ -24,6 +25,16 @@ import { fmtFecha } from '@modules/productos/domain/format.js';
 export function VentaEstadoPill({ estado }) {
   const m = ESTADOS_VENTA[estado] || {};
   return <Pill pill={m.pill} label={m.label || estado} />;
+}
+
+/** OFFLINE (29/12/2026): la venta se cobró sin internet y se subió después. Con el código que lleva el papel del cliente. */
+export function MarcaOffline({ venta }) {
+  const revisar = venta.sinInternet.includes('Para revisar');
+  return (
+    <span title={venta.sinInternet}>
+      <Pill pill={revisar ? 'est-pendiente' : 'badge-entero'} label={`OFFLINE · ${codigoDe(venta.claveLocal)}${revisar ? ' · revisar' : ''}`} />
+    </span>
+  );
 }
 
 export function CobranzaEstadoPill({ estado }) {

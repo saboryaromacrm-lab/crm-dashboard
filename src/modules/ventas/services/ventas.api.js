@@ -10,6 +10,7 @@
  * miran. Así el módulo no arrastra memoria ni tráfico que nadie usa.
  */
 import { httpClient, HttpError } from '@core/services/httpClient.js';
+import { exigirCajaSubida } from '../offline/cola.js';
 
 /** Convierte cualquier fallo en el mensaje que muestra la UI. */
 export function errorMsg(e) {
@@ -34,12 +35,21 @@ function qs(params = {}) {
   return s ? `?${s}` : '';
 }
 
+/** Contar o cerrar una caja: primero tiene que estar subido lo que se vendió sin internet. */
+async function cuentaDeCaja(id, accion, data) {
+  await exigirCajaSubida(id);
+  return httpClient.post(`/caja/${id}/${accion}`, data);
+}
+
+/** Lo que la caja necesita para seguir vendiendo sin internet: queda una copia en la PC. */
+const COPIA = { copia: true };
+
 export const ventasApi = {
   /** ESPECIAL X3 › Ventas (18/12/2026): lo vendido con una lista. `{ listaId, desde, hasta, sucursalId }` */
   ventasDeLista: (q) => httpClient.get(`/ventas-de-lista?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v != null))}`),
 
   /* Catálogos del módulo (chicos, se cargan una vez). */
-  bootstrap: () => httpClient.get('/ventas/bootstrap'),
+  bootstrap: () => httpClient.get('/ventas/bootstrap', COPIA),
 
   /* Factura a un CUIT desde la caja (0125). La consulta a ARCA puede tardar
    * unos segundos; si ARCA no contesta vuelve 503 con el motivo (y si ese CUIT
@@ -142,10 +152,9 @@ export const ventasApi = {
 
   /* Ventas abiertas del punto de venta (borradores) */
   ventasAbiertas: (sucursalId) =>
-    httpClient.get(`/ventas${qs({ estado: 'borrador', sucursalId, incluirItems: true, limit: 100 })}`),
-  abrirVenta: (data) => httpClient.post('/ventas', { ...data, estado: 'borrador' }),
-  guardarVenta: (id, data) => httpClient.put(`/ventas/${id}`, data),
-  confirmarVenta: (id, data) => httpClient.post(`/ventas/${id}/confirmar`, data),
+    httpClient.get(`/ventas${qs({ estado: 'borrador', sucursalId, incluirItems: true, limit: 100 })}`, COPIA),
+  abrirVenta: (data) => httpClient.post('/ventas', { ...data, estado: 'borrador' }, { cortaSinRed: true }),
+  guardarVenta: (id, data) => httpClient.put(`/ventas/${id}`, data, { cortaSinRed: true }),
   /*
    * `paraUsuarioId` y no `usuarioId`: acá el id es de OTRO —a quién se le pasa
    * el borrador—, y el `usuarioId` del body ahora lo pisa el servidor con el de
@@ -175,7 +184,7 @@ export const ventasApi = {
    * lleva solo la identidad, y las dos reglas globales (marca y monto) viajan
    * aparte. El POS resuelve en memoria cuál aplica.
    */
-  catalogo: (sucursalId) => httpClient.get(`/ventas/catalogo${qs({ sucursalId })}`),
+  catalogo: (sucursalId) => httpClient.get(`/ventas/catalogo${qs({ sucursalId })}`, COPIA),
 
   /* ---- Ofertas ---- */
   ofertas: () => httpClient.get('/ofertas'),
@@ -228,7 +237,7 @@ export const ventasApi = {
     httpClient.post('/relevos/volver', { operadorNombre, cajaSesionId }),
 
   /* Caja */
-  cajaActual: (sucursalId) => httpClient.get(`/caja/actual/${sucursalId}`),
+  cajaActual: (sucursalId) => httpClient.get(`/caja/actual/${sucursalId}`, COPIA),
   /** Con cuánto debería abrir: lo que dejó el último cierre, o el fondo fijo (0111). */
   cajaApertura: (sucursalId) => httpClient.get(`/caja/apertura/${sucursalId}`),
   cajaTurnos: (filtros) => httpClient.get(`/caja${qs(filtros)}`),
@@ -236,15 +245,15 @@ export const ventasApi = {
   cajaMovimientos: (filtros) => httpClient.get(`/caja/movimientos${qs(filtros)}`),
   cajaArqueo: (id) => httpClient.get(`/caja/${id}/arqueo`),
   abrirCaja: (data) => httpClient.post('/caja/abrir', data),
-  cerrarCaja: (id, data) => httpClient.post(`/caja/${id}/cerrar`, data),
-  controlCaja: (id, data) => httpClient.post(`/caja/${id}/control`, data),
+  cerrarCaja: (id, data) => cuentaDeCaja(id, 'cerrar', data),
+  controlCaja: (id, data) => cuentaDeCaja(id, 'control', data),
   explicarControl: (id, controlId, data) => httpClient.patch(`/caja/${id}/control/${controlId}`, data),
   /** El conteo a ciegas del cierre: devuelve el arqueo completo (ver caja.module). */
-  conteoCierre: (id, data) => httpClient.post(`/caja/${id}/conteo-cierre`, data),
+  conteoCierre: (id, data) => cuentaDeCaja(id, 'conteo-cierre', data),
   /** El cierre del cajero (0111): billetes contados, fondo que queda y envío. */
-  enviarCierreCaja: (id, data) => httpClient.post(`/caja/${id}/enviar`, data),
+  enviarCierreCaja: (id, data) => cuentaDeCaja(id, 'enviar', data),
   /** El arqueo del día (18/11/2026): contar y firmar sin cerrar, los días que no son de cierre. */
-  arqueoDelDia: (id, data) => httpClient.post(`/caja/${id}/arqueo-dia`, data),
+  arqueoDelDia: (id, data) => cuentaDeCaja(id, 'arqueo-dia', data),
   /** Quiénes pueden cerrar el turno (0229): el «¿Quién cierra la caja?», con `tienePin`. */
   cajaQuienCierra: (id) => httpClient.get(`/caja/${id}/quien-cierra`),
   movimientoCaja: (id, data) => httpClient.post(`/caja/${id}/movimiento`, data),
@@ -298,7 +307,7 @@ export const ventasApi = {
    * porque su vigencia se vence sola en medio de un turno — un catálogo
    * cacheado al abrir la caja seguiría ofreciendo el que venció al mediodía.
    */
-  descuentos: () => httpClient.get('/descuentos'),
+  descuentos: () => httpClient.get('/descuentos', COPIA),
   crearDescuento: (data) => httpClient.post('/descuentos', data),
   editarDescuento: (id, data) => httpClient.patch(`/descuentos/${id}`, data),
   borrarDescuento: (id) => httpClient.delete(`/descuentos/${id}`),

@@ -22,6 +22,7 @@ import { AvisosArriba } from './components/AvisosArriba.jsx';
 import { BarraInferior } from './components/BarraInferior/BarraInferior.jsx';
 import { ConsultasRapidas } from '@modules/consultas/ConsultasRapidas.jsx';
 import { AvisoPedidosCaja } from '@modules/productos/components/AvisoPedidosCaja.jsx';
+import { AvisoSinInternet, SubidaDeVentas } from '@modules/ventas/components/SinInternet.jsx';
 import { useUI } from '@core/context/UIContext.jsx';
 import { useBreakpoint } from '@core/hooks/useBreakpoint.js';
 import { cx } from '@shared/utils/classNames.js';
@@ -65,6 +66,9 @@ export function MainLayout() {
         <header className={styles.topbar}>
           <Topbar />
         </header>
+        {/* Sin internet, o con ventas hechas sin internet por subir (29/12/2026): a la vista siempre, también en el teléfono. */}
+        <SubidaDeVentas />
+        <AvisoSinInternet />
         {/* Los avisos IMPORTANTES de una anotación (0227) van acá, FUERA de los
             plegados: en el teléfono no pueden quedar escondidos en «3 avisos».
             RecordatoriosBanner los dibuja en este lugar (portal). */}

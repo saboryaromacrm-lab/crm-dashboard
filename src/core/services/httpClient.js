@@ -1,5 +1,7 @@
 import { appConfig } from '@core/config/app.config.js';
 import { leerSesion, limpiarSesion } from '@core/auth/sesion.js';
+import { copias } from '@core/offline/almacen.js';
+import { conexion } from '@core/offline/conexion.js';
 
 /**
  * Thin, dependency-free HTTP client built on fetch.
@@ -139,6 +141,10 @@ const ESPERA_BASE_MS = 300;
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Un pedido que no contesta en este tiempo hace revisar la conexión (sin cortarlo). */
+const SOSPECHA_MS = 4000;
+const sinServicio = (e) => e?.sinRespuesta || [502, 503, 504].includes(e?.status);
+
 /**
  * SOLO SE REINTENTA LO QUE SE PUEDE REPETIR SIN CONSECUENCIAS.
  *
@@ -162,6 +168,7 @@ async function request(method, path, opts = {}) {
       const vaDeNuevo = e?.sinRespuesta
         && sePuedeReintentar(method)
         && intento < REINTENTOS
+        && conexion.enLinea()
         && !opts.signal?.aborted;
       if (!vaDeNuevo) throw e;
       const espera = ESPERA_BASE_MS * (3 ** intento);
@@ -171,7 +178,35 @@ async function request(method, path, opts = {}) {
   throw ultimo;
 }
 
-async function intentarRequest(method, path, { body, headers, signal, sinRedirigir = false, timeoutMs = null } = {}) {
+/**
+ * LEER CON COPIA (29/12/2026): lo que la caja necesita para vender sin internet
+ * (precios, clientes, turno) pide `{ copia: true }`. Cada respuesta queda en la
+ * PC, y si el servidor no contesta vale la última.
+ */
+async function leer(path, { copia = false, ...opts } = {}) {
+  if (!copia) return request('GET', path, opts);
+  const usuarioId = leerSesion()?.usuario?.id;
+  try {
+    const data = await request('GET', path, opts);
+    copias.guardar(usuarioId, path, data);
+    return data;
+  } catch (e) {
+    const guardada = sinServicio(e) ? await copias.leer(usuarioId, path) : undefined;
+    if (guardada === undefined) throw e;
+    return guardada;
+  }
+}
+
+async function intentarRequest(method, path, {
+  body, headers, signal, sinRedirigir = false, timeoutMs = null, cortaSinRed = sePuedeReintentar(method),
+} = {}) {
+  /* Sin conexión no se espera el plazo entero para fallar: el pedido ni sale. */
+  if (!conexion.enLinea()) {
+    throw new HttpError(`Sin internet: ${method} ${path}`, {
+      sinRespuesta: true,
+      data: { message: 'No hay internet: esto se puede hacer cuando vuelva la conexión.' },
+    });
+  }
   const url = path.startsWith('http')
     ? path
     : `${appConfig.api.baseUrl}${path}`;
@@ -194,8 +229,11 @@ async function intentarRequest(method, path, { body, headers, signal, sinRedirig
    */
   /* `timeoutMs`: un pedido que se sabe lento (las preguntas al Asesor, 0193) pide más plazo. */
   let timeout = setTimeout(() => controller.abort(), timeoutMs ?? appConfig.api.timeoutMs);
-  const yaContesto = () => { clearTimeout(timeout); timeout = null; };
+  const sospecha = setTimeout(conexion.revisar, SOSPECHA_MS);
+  const yaContesto = () => { clearTimeout(timeout); clearTimeout(sospecha); timeout = null; };
   encadenarAbort(signal, controller);
+  /* `cortaSinRed`: si mientras tanto se confirma que no hay conexión, deja de esperar. Para lo que se puede repetir. */
+  const dejarDeEscuchar = cortaSinRed ? conexion.suscribir(() => { if (!conexion.enLinea()) controller.abort(); }) : null;
 
   const token = leerSesion()?.token;
 
@@ -218,6 +256,7 @@ async function intentarRequest(method, path, { body, headers, signal, sinRedirig
        * re-tira como `HttpError` para que quien llama no tenga que distinguir
        * un `AbortError` de un `TypeError` de red — lo que necesita saber es
        * una sola cosa, y es que **no sabe si la operación se hizo o no**. */
+      if (!signal?.aborted) conexion.revisar();
       throw new HttpError(`Sin respuesta del servidor: ${method} ${path}`, {
         sinRespuesta: true,
         data: { message: 'No llegó la respuesta del servidor.' },
@@ -276,17 +315,21 @@ async function intentarRequest(method, path, { body, headers, signal, sinRedirig
     }
 
     if (!response.ok) {
-      throw new HttpError(`Request failed: ${response.status}`, {
+      const falla = new HttpError(`Request failed: ${response.status}`, {
         status: response.status,
         // El 502 de un proxy llega como página HTML (un string): no se esparce.
         data: response.status >= 500
           ? { ...(data && typeof data === 'object' ? data : {}), message: mensajeFallaServidor(response.status, data) }
           : data,
       });
+      if (sinServicio(falla)) conexion.revisar();
+      throw falla;
     }
     return data;
   } finally {
-    if (timeout) clearTimeout(timeout);
+    clearTimeout(timeout);
+    clearTimeout(sospecha);
+    dejarDeEscuchar?.();
   }
 }
 
@@ -384,7 +427,7 @@ async function descargar(path, nombrePorDefecto = 'archivo', cuerpo) {
 export const httpClient = {
   /** Se llama al entrar: una sesión nueva vuelve a habilitar el aviso. */
   reiniciarAvisoDeSesion: () => { yaAvisado = false; },
-  get: (path, opts) => request('GET', path, opts),
+  get: leer,
   post: (path, body, opts) => request('POST', path, { ...opts, body }),
   put: (path, body, opts) => request('PUT', path, { ...opts, body }),
   patch: (path, body, opts) => request('PATCH', path, { ...opts, body }),

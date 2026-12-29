@@ -19,6 +19,8 @@
  * vieja no debe pisar el login más reciente de otra.
  */
 
+import { copias } from '../offline/almacen.js';
+
 export const SESION_KEY = 'crm_sesion';
 export const CTX_KEYS = ['crm_inv_ctx', 'crm_ventas_ctx'];
 
@@ -135,6 +137,19 @@ export function actualizarSesion(sesion) {
   });
 }
 
+/**
+ * La caja está en uso: el plazo para heredar la sesión se cuenta desde acá y no
+ * desde que se abrió la página. Si se corta la luz después de un turno largo, la
+ * PC vuelve a abrir el ERP aunque todavía no haya internet para entrar de nuevo.
+ */
+export function seguirAbierta() {
+  const sesion = leerSesion();
+  if (!sesion || !esDuenaDeLaCompartida(sesion.usuario?.id)) return;
+  try {
+    for (const k of [SESION_KEY, ...CTX_KEYS]) if (localStorage.getItem(k) != null) localStorage.setItem(claveVence(k), String(hastaDe(sesion)));
+  } catch { /* modo privado */ }
+}
+
 /** Contexto operativo de los módulos, con la misma regla que la sesión (y
  *  el mismo plazo: si no, la sesión recordada volvería sin su sucursal). */
 export function actualizarCtx(ctx, usuarioId) {
@@ -147,6 +162,8 @@ export function actualizarCtx(ctx, usuarioId) {
 export function limpiarSesion() {
   const propia = leerSesion();
   const duena = propia && esDuenaDeLaCompartida(propia.usuario?.id);
+  /* Los precios y clientes que quedaron en la PC para trabajar sin internet. Las ventas sin subir NO: esperan al próximo que entre. */
+  if (propia) copias.borrarDe(propia.usuario?.id);
   try {
     sessionStorage.removeItem(SESION_KEY);
     for (const k of CTX_KEYS) sessionStorage.removeItem(k);

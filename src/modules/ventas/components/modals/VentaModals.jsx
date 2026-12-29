@@ -25,7 +25,7 @@ import { avisarCuentasCompletas } from '@core/layout/components/cuentasCompletas
 import { comprobante, mediosDe } from '../../domain/notasCredito.js';
 import { DeshacerTransferenciaDirecta, PERMISO_CORREGIR_TRANSFERENCIA, TransferenciaAProveedor } from './TransferenciaAProveedor.jsx';
 import {
-  ModalShell, Table, Pill, VentaEstadoPill, VentaTag, Di, SaldoMonto, Btn,
+  MarcaOffline, ModalShell, Table, Pill, VentaEstadoPill, VentaTag, Di, SaldoMonto, Btn,
   money, num, fmtFechaHora, s,
 } from '../ui.jsx';
 
@@ -273,6 +273,7 @@ export function DetalleVentaModal({ ventaId, onCambio, volver }) {
             <Di label="Comprobante"><VentaTag tipo={v.tipo} /> <span className={s.mono}>{nroComprobante(v)}</span></Di>
             <Di label="Estado"><VentaEstadoPill estado={v.estado} /></Di>
             <Di label="Fecha">{fmtFechaHora(v.fecha)}</Di>
+            {v.sinInternet && <Di label="Sin internet"><MarcaOffline venta={v} /></Di>}
             <Di label="Sucursal">{v.sucursalNombre}</Di>
             <Di label="Cajero">{v.cajeroNombre}</Di>
             {/* Quién cobró, cuando no es quien armó (0060/0088, relevo de
@@ -468,6 +469,7 @@ export function DetalleVentaModal({ ventaId, onCambio, volver }) {
             </div>
           )}
 
+          {v.sinInternet && <div className={cx(s.callout, s.info)} style={{ margin: '8px 0 0' }}>{v.sinInternet}</div>}
           {v.observaciones && (
             <div className={s.hint} style={{ marginTop: 8 }}>
               {/* En una nota, la primera línea es el motivo y la segunda el

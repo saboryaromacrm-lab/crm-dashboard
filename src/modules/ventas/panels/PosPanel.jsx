@@ -26,7 +26,12 @@ import { MisPedidosFraccion } from '../components/MisPedidosFraccion.jsx';
 import { CambiosPendientes } from '../components/CambiosPendientes.jsx';
 import { AvisoArqueoDia, AvisoCierreCaja, CajaVencidaAviso, PlazoCajaDato } from '../components/PlazoCaja.jsx';
 import { useMisPedidosFraccion } from '../hooks/useMisPedidosFraccion.js';
-import { imprimirVenta } from '@core/services/imprimir.js';
+import { configImpresion, imprimirVenta } from '@core/services/imprimir.js';
+import { useEnLinea } from '@core/offline/conexion.js';
+import { colaVentas, ULTIMO_TICKET, useColaVentas } from '../offline/cola.js';
+import { tickets } from '../offline/tickets.js';
+import { esLocal, ventaDeTicket } from '../offline/ventaLocal.js';
+import { AvisoSinInternet } from '../components/SinInternet.jsx';
 import { EVENTO_PRECIOS, cambiosPrecio } from '@core/services/cambiosPrecio.js';
 import p from '../styles/Pos.module.css';
 
@@ -809,7 +814,7 @@ function VentasAbiertas({ abiertas, catalogo, onAbrir, onNueva, cargando, sucurs
 
   const filas = abiertas.map((v) => (
     <tr key={v.id} className={s.clickable} onClick={() => onAbrir(v.id)}>
-      <td className={s.mono}>#{v.id}</td>
+      <td className={s.mono}>{esLocal(v.id) ? <span title="Se abrió sin internet: está en esta PC hasta que se cobre">esta PC</span> : `#${v.id}`}</td>
       <CeldasAbierta v={v} catalogo={catalogo} />
       <td className={s['actions-col']}>
         <div className={s['row-actions']} onClick={stop}>
@@ -1056,10 +1061,26 @@ export function PosPanel() {
 
   const { data: abiertasRaw, loading: cargandoAbiertas, reload: recargarAbiertas, mutate: pisarAbiertas } = useResource(
     `abiertas:${sucursalId}`,
-    () => ventasApi.ventasAbiertas(sucursalId),
+    () => tickets.abiertas(sucursalId),
     { enabled: !!sucursalId },
   );
   const abiertas = useMemo(() => abiertasRaw ?? [], [abiertasRaw]);
+
+  /*
+   * SIN INTERNET (29/12/2026, ver `offline/`): la caja sigue con los precios,
+   * los clientes y el turno de la última vez. Al volver la conexión —y cuando
+   * terminan de subir las ventas que quedaron— se lee todo de nuevo.
+   */
+  const enLinea = useEnLinea();
+  const porSubir = useColaVentas().length;
+  const alDia = enLinea && porSubir === 0;
+  const estabaAlDia = useRef(alDia);
+  useEffect(() => {
+    if (alDia && !estabaAlDia.current) { recargarCatalogo(); recargarDescuentos(); recargarCaja(); recargarCambios(); recargarAbiertas(); }
+    estabaAlDia.current = alDia;
+  }, [alDia, recargarCatalogo, recargarDescuentos, recargarCaja, recargarCambios, recargarAbiertas]);
+  /* Con qué se imprime: que esté en la PC antes de que haga falta. */
+  useEffect(() => { configImpresion().catch(() => { /* se vuelve a pedir al imprimir */ }); }, []);
 
   /* ------------------------------ Pestañas ------------------------------ */
 
@@ -1428,42 +1449,47 @@ export function PosPanel() {
    * petición por tecla. Al cambiar de pestaña se fuerza el guardado.
    */
   const guardarAhora = useCallback(async (id, estado, cliente) => {
-    if (!id) return;
+    if (!id) return null;
+    const datos = {
+      clienteId: cliente?.id,
+      items: itemsParaApi(estado.renglones),
+      extras: extrasParaApi(estado.extras),
+      /* Los descuentos con nombre van EN CADA GUARDADO, no solo al cobrar:
+       * el borrador tiene que volver igual a como quedó. Son ids —el
+       * porcentaje lo pone el servidor— y se filtran los que ya no tienen
+       * efecto, que el servidor rechaza (ver `descuentosParaApi`). */
+      descuentos: descuentosParaApi(estado),
+      /* El relevo (0088): quien está en la caja firma lo que toca. */
+      operadorId: operadorId ?? undefined,
+    };
+    const local = ventaDeTicket({
+      id, ticket: estado, totales: totalesTicket(estado.renglones, estado.extras), cliente, usuarioId: ctx.usuarioId,
+      sucursal: sucursales.find((x) => x.id === sucursalId),
+    });
+    let enServidor = true;
     setGuardando(true);
     try {
-      const guardada = await ventasApi.guardarVenta(id, {
-        clienteId: cliente?.id,
-        items: itemsParaApi(estado.renglones),
-        extras: extrasParaApi(estado.extras),
-        /* Los descuentos con nombre van EN CADA GUARDADO, no solo al cobrar:
-         * el borrador tiene que volver igual a como quedó. Son ids —el
-         * porcentaje lo pone el servidor— y se filtran los que ya no tienen
-         * efecto, que el servidor rechaza (ver `descuentosParaApi`). */
-        descuentos: descuentosParaApi(estado),
-        /* El relevo (0088): quien está en la caja firma lo que toca. */
-        operadorId: operadorId ?? undefined,
-      });
       /*
-       * La lista de ventas abiertas se actualiza con LO QUE EL SERVIDOR
-       * DEVOLVIÓ, sin volver a pedirla: el guardado ya contesta la venta
-       * entera (renglones, total, cliente), que es lo que la pestaña y la
-       * tabla muestran. Antes cada autoguardado —uno por tecla, con retardo—
+       * La lista de ventas abiertas se actualiza con LO QUE QUEDÓ GUARDADO,
+       * sin volver a pedirla: el guardado ya contesta la venta entera
+       * (renglones, total, cliente), que es lo que la pestaña y la tabla
+       * muestran. Antes cada autoguardado —uno por tecla, con retardo—
        * disparaba además una relectura de todas las ventas abiertas de la
        * sucursal: con tres cajas cargando tickets, era la mitad de las
        * llamadas del mostrador. Las de otros cajeros se siguen viendo igual:
        * la lista se relee al abrir, al cobrar y al descartar, como siempre.
        */
-      if (guardada?.id) {
-        pisarAbiertas((lista) => (Array.isArray(lista) && lista.some((v) => v.id === guardada.id)
-          ? lista.map((v) => (v.id === guardada.id ? guardada : v))
-          : lista));
-      }
+      const guardado = await tickets.guardar(id, datos, local);
+      enServidor = guardado.enServidor;
+      pisarAbiertas((lista) => (Array.isArray(lista) ? lista.map((v) => (v.id === id ? guardado.venta : v)) : lista));
     } catch (e) {
       toast(e?.data?.message || 'No se pudo guardar la venta abierta.', 'err');
     } finally {
       setGuardando(false);
     }
-  }, [pisarAbiertas, toast, operadorId]);
+    /* Lo que necesita el cobro. `directo`: el servidor ya tiene este ticket y alcanza con confirmarlo. */
+    return { directo: enServidor, ticket: datos, venta: local };
+  }, [pisarAbiertas, toast, operadorId, ctx.usuarioId, sucursales, sucursalId]);
 
   useEffect(() => {
     if (!activaId) return undefined;
@@ -1472,7 +1498,7 @@ export function PosPanel() {
     return () => clearTimeout(guardadoRef.current);
     // `clienteActual` se sigue por id para no reguardar en cada render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activaId, ticket, clienteActual?.id, guardarAhora]);
+  }, [activaId, ticket, clienteActual?.id, guardarAhora, enLinea]);
 
   /* ------------------------------ Navegación ------------------------------ */
 
@@ -1488,7 +1514,7 @@ export function PosPanel() {
     clearTimeout(guardadoRef.current);
     if (activaId && activaId !== id) await guardarAhora(activaId, ticket, clienteActual);
     try {
-      const borrador = await ventasApi.venta(id);
+      const borrador = await tickets.leer(id, abiertas);
       const cargado = ticketDesdeBorrador(borrador, catalogo ?? []);
       dispatch({ tipo: 'cargar', ...cargado });
       setClienteId(borrador.clienteId);
@@ -1499,7 +1525,7 @@ export function PosPanel() {
     } catch (e) {
       toast(e?.data?.message || 'No se pudo abrir la venta.', 'err');
     }
-  }, [activaId, ticket, clienteActual, catalogo, guardarAhora, abrirPestana, enfocarBuscador, toast]);
+  }, [activaId, ticket, clienteActual, catalogo, abiertas, guardarAhora, abrirPestana, enfocarBuscador, toast]);
 
   /**
    * Abre un borrador nuevo y deja la registradora lista para tipear. NO guarda
@@ -1513,14 +1539,17 @@ export function PosPanel() {
    */
   const abrirBorradorNuevo = useCallback(async () => {
     try {
-      const borrador = await ventasApi.abrirVenta({
+      const borrador = await tickets.abrir({
         clienteId: consumidorFinal?.id,
         sucursalId,
         usuarioId: ctx.usuarioId ?? undefined,
         // El relevo (0088): el ticket nuevo nace firmado por quien está en la caja.
         operadorId: operadorId ?? undefined,
         items: [],
-      });
+      }, ventaDeTicket({
+        ticket: ticketInicial, totales: totalesTicket([]), cliente: consumidorFinal, usuarioId: ctx.usuarioId,
+        sucursal: sucursales.find((x) => x.id === sucursalId),
+      }));
       dispatch({ tipo: 'limpiar' });
       setClienteId(borrador.clienteId);
       setActivaId(borrador.id);
@@ -1531,7 +1560,7 @@ export function PosPanel() {
     } catch (e) {
       toast(e?.data?.message || 'No se pudo abrir una venta nueva.', 'err');
     }
-  }, [consumidorFinal, sucursalId, ctx.usuarioId, operadorId, abrirPestana, recargarAbiertas, enfocarBuscador, toast]);
+  }, [consumidorFinal, sucursalId, sucursales, ctx.usuarioId, operadorId, abrirPestana, recargarAbiertas, enfocarBuscador, toast]);
 
   const nuevaVenta = useCallback(async () => {
     clearTimeout(guardadoRef.current);
@@ -1568,7 +1597,7 @@ export function PosPanel() {
         items,
       });
       // La venta en curso fue solo el lienzo de la cotización.
-      await ventasApi.descartarVenta(activaId);
+      await tickets.descartar(activaId);
       cerrarPestana(activaId);
       setActivaId(null);
       dispatch({ tipo: 'limpiar' });
@@ -1582,10 +1611,10 @@ export function PosPanel() {
 
   /** Reimprime el último ticket cobrado en este puesto (formato de Sistema › Impresión). */
   const reimprimirTicket = useCallback(async () => {
-    const id = Number(localStorage.getItem('crm_ultimo_ticket'));
+    const id = localStorage.getItem(ULTIMO_TICKET);
     if (!id) { toast('Todavía no hay un ticket cobrado en este puesto.', 'err'); return; }
     try {
-      const venta = await ventasApi.venta(id);
+      const venta = colaVentas.paraImprimir(id) ?? await ventasApi.venta(id);
       // Con CAE sale la factura con su QR; sin CAE, el ticket de siempre.
       await imprimirVenta(venta, { moneda: money, fechaHora: fmtFechaHora });
     } catch {
@@ -1661,7 +1690,7 @@ export function PosPanel() {
     dispatch({ tipo: 'limpiar' });
     setClienteId(null);
     setUltimoKey(null);
-    if (idCobrado) cerrarPestana(idCobrado);
+    if (idCobrado) { cerrarPestana(idCobrado); tickets.olvidar(idCobrado); }
     recargarCatalogo();   // el stock cambió con la venta
     recargarCaja();
 
@@ -1693,9 +1722,10 @@ export function PosPanel() {
     }
     // Se fuerza el guardado antes de cobrar: el backend confirma lo GUARDADO.
     clearTimeout(guardadoRef.current);
-    guardarAhora(activaId, ticket, clienteActual).then(() => {
+    guardarAhora(activaId, ticket, clienteActual).then((guardado) => {
       openModal('cobro', {
         ventaId: activaId,
+        guardado,
         totales,
         clienteId: clienteActual.id,
         cajaSesionId: caja?.id ?? null,
@@ -1764,11 +1794,15 @@ export function PosPanel() {
           if (cuitNuevo) {
             openModal('ventaEmitida', {
               venta, vuelto, renglones: ticket.renglones,
-              onNuevoTicket: () => trasCobrar(venta.id),
+              onNuevoTicket: () => trasCobrar(activaId),
             });
             return;
           }
-          trasCobrar(venta.id);
+          trasCobrar(activaId);
+          if (venta.enLaPc) {
+            toast(`Venta guardada en este equipo · código ${venta.enLaPc.codigo} · ${money(venta.total)}${vuelto > 0 ? ` · VUELTO ${money(vuelto)}` : ''}. Se sube sola cuando vuelva internet.`, 'ok');
+            return;
+          }
           const tipo = TIPOS_VENTA[venta.tipo]?.label ?? 'Venta';
           toast(`Venta registrada · ${tipo} ${nroComprobante(venta)} · ${money(venta.total)}${vuelto > 0 ? ` · VUELTO ${money(vuelto)}` : ''}`, 'ok');
         },
@@ -1929,6 +1963,8 @@ export function PosPanel() {
           </div>
         </div>
 
+        {/* La registradora tapa el aviso general, así que va también acá. */}
+        <AvisoSinInternet />
         <CajaVencidaAviso caja={caja} onCerrar={() => goPanel('caja')} />
         <AvisoCierreCaja caja={caja} />
         <AvisoArqueoDia caja={caja} />
@@ -2122,9 +2158,11 @@ export function PosPanel() {
                 </span>
               )}
               <span className={p.spacer} />
-              <Btn small onClick={() => openModal('delegarVenta', { ventaId: activaId, actualId: ctx.usuarioId, onChange: recargarAbiertas })}>
-                Delegar
-              </Btn>
+              {!esLocal(activaId) && (
+                <Btn small onClick={() => openModal('delegarVenta', { ventaId: activaId, actualId: ctx.usuarioId, onChange: recargarAbiertas })}>
+                  Delegar
+                </Btn>
+              )}
               <Btn
                 variant="btn-delete"
                 small
@@ -2333,7 +2371,7 @@ export function PosPanel() {
               )}
               {confirmandoRetiro && (
                 <ConfirmarRetiroModal
-                  cliente={clienteActual} renglones={ticket.renglones} borradorId={activaId} operadorId={operadorId}
+                  cliente={clienteActual} renglones={ticket.renglones} borradorId={esLocal(activaId) ? undefined : activaId} operadorId={operadorId}
                   onCerrar={() => setConfirmandoRetiro(false)} onHecho={retiroRegistrado}
                 />
               )}

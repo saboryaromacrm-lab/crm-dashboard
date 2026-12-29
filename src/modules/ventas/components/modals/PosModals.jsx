@@ -3,6 +3,7 @@ import { cx } from '@shared/utils/classNames.js';
 import { codigoContiene } from '@shared/utils/codigos.js';
 import { useVentas } from '../../context/VentasContext.jsx';
 import { ventasApi } from '../../services/ventas.api.js';
+import { tickets } from '../../offline/tickets.js';
 import { norm } from '../../domain/constants.js';
 import { buscarEnCatalogo, cantidadInicial, parseEtiquetaBalanza, r2 } from '../../domain/pos.js';
 import { Btn, ModalShell, money, num, s } from '../ui.jsx';
@@ -458,7 +459,7 @@ export function DescartarVentaModal({ ventaId, etiqueta, onChange }) {
   const { act, closeModal } = useVentas();
 
   const descartar = async () => {
-    const ok = await act(ventasApi.descartarVenta(ventaId), 'Venta descartada.', { recargar: false });
+    const ok = await act(tickets.descartar(ventaId), 'Venta descartada.', { recargar: false });
     if (ok) onChange?.();
   };
 

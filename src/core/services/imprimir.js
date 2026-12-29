@@ -107,11 +107,11 @@ let _cacheAt = 0;
 export async function configImpresion() {
   if (_cache && Date.now() - _cacheAt < 60000) return _cache;
   const [empresa, impresion, ventas] = await Promise.all([
-    httpClient.get('/configuracion/empresa'),
-    httpClient.get('/configuracion/impresion'),
+    httpClient.get('/configuracion/empresa', { copia: true }),
+    httpClient.get('/configuracion/impresion', { copia: true }),
     /* La condición de IVA del EMISOR vive en la config de ventas (es la que
        decide la letra): la factura la imprime de ahí, no escrita fija. */
-    httpClient.get('/configuracion/ventas').catch(() => ({})),
+    httpClient.get('/configuracion/ventas', { copia: true }).catch(() => ({})),
   ]);
   _cache = { empresa: { ...empresa, condicionIva: ventas?.condicionIvaEmpresa || 'responsable_inscripto' }, impresion };
   _cacheAt = Date.now();
@@ -1750,7 +1750,7 @@ export async function cuerpoFactura(venta, { moneda, fecha, empresa }) {
     </div>
 
     <h1>${titulo} ${esc(letra)} ${nro}</h1>
-    <div class="sub">Fecha de emisión: ${esc(fecha(venta.fecha))}</div>
+    <div class="sub">Fecha de emisión: ${esc(fecha(venta.facturaFecha ?? venta.fecha))}</div>
     ${esNota && venta.origen ? `<div class="sub"><strong>Comprobante asociado:</strong> ${esc(
     `${TIPO_TEXTO[venta.origen.tipo] || 'Comprobante'} ${venta.origen.puntoVenta}-${String(venta.origen.numero ?? 0).padStart(8, '0')}`,
   )} del ${esc(fecha(venta.origen.fecha))}</div>` : ''}
@@ -1831,7 +1831,7 @@ export async function cuerpoFactura(venta, { moneda, fecha, empresa }) {
  */
 export async function imprimirVenta(venta, { moneda, fechaHora, ventana = null }) {
   const { empresa, impresion } = await configImpresion();
-  const nro = `${venta.puntoVenta}-${String(venta.numero ?? '').padStart(8, '0')}`;
+  const nro = venta.enLaPc?.codigo ?? `${venta.puntoVenta}-${String(venta.numero ?? '').padStart(8, '0')}`;
   const esNota = String(venta.tipo || '').startsWith('nota_credito');
   /*
    * LA DEVOLUCIÓN DE UN TICKET es una nota de crédito por dentro, pero NO es
@@ -1964,6 +1964,12 @@ export function cuerpoTicket(venta, {
         + '<div class="fiscal">LA FACTURA SE EMITE CUANDO ARCA VUELVA</div>')
       + '<div class="fiscal">COMPROBANTE PROVISORIO</div>'
     : '';
+  /* La que se hizo sin internet (29/12/2026) todavía no tiene número: se busca por este código en Ventas. */
+  const sinInternet = venta.enLaPc?.codigo
+    ? `<div class="fiscal"><strong>CÓDIGO ${esc(venta.enLaPc.codigo)}</strong></div>`
+      + (venta.enLaPc.factura
+        ? '<div class="fiscal">COMPROBANTE PROVISORIO: LA FACTURA SE EMITE CUANDO VUELVA INTERNET</div>' : '')
+    : '';
   return `
     <h1>${esc(titulo)} ${nro}</h1>
     <div class="sub">${esc(fechaHora(venta.fecha))}${venta.clienteNombre ? ` · ${esc(venta.clienteNombre)}` : ''}</div>
@@ -1973,6 +1979,6 @@ export function cuerpoTicket(venta, {
     ${motivo ? `<div class="sub"><strong>Motivo:</strong> ${esc(motivo)}</div>` : ''}
     ${pagos}
     ${leyendaNoFiscal ? '<div class="fiscal">DOCUMENTO NO FISCAL</div>' : ''}
-    ${provisorio}
+    ${provisorio}${sinInternet}
   `;
 }

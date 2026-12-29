@@ -30,12 +30,13 @@ import { descargarCsv, csvNum } from '@shared/utils/csv.js';
 import { useVentas } from '../context/VentasContext.jsx';
 import { useResource } from '../hooks/useResource.js';
 import { ventasApi, errorMsg } from '../services/ventas.api.js';
+import { codigoDe } from '../offline/ventaLocal.js';
 import { imprimirVenta } from '@core/services/imprimir.js';
 import {
   MEDIOS_COBRADOS, ESTADOS_VENTA, ENTREGAS, ORIGENES_PEDIDO, TIPOS_VENTA, esEnvio, nroComprobante, esNotaCredito,
 } from '../domain/constants.js';
 import {
-  Table, PanelHead, Stat, Btn, Pill, VentaEstadoPill, VentaTag,
+  MarcaOffline, Table, PanelHead, Stat, Btn, Pill, VentaEstadoPill, VentaTag,
   usePaginadoServidor, money, num, fmtFechaHora, isoDate, s,
 } from '../components/ui.jsx';
 
@@ -291,6 +292,8 @@ export function ListadoVentasPanel({ tienda = false }) {
    * trabaja administración en sus propias pantallas. La de la tienda va por su origen. */
   const origenPedido = tienda ? origen : sucursalFija ? 'pos' : (origen || undefined);
   const [conOferta, setConOferta] = useState(false);
+  /** Las hechas sin internet (29/12/2026): '' | todas | revisar. */
+  const [offline, setOffline] = useState('');
   /*
    * LA PESTAÑA "SIN FACTURAR" (0073): los tickets provisorios que salieron con
    * ARCA caído. Al activarla el rango salta a "Todo" — una venta pendiente
@@ -312,7 +315,7 @@ export function ListadoVentasPanel({ tienda = false }) {
   const firma = [
     desde, hasta, sucursalFija ?? sucursalId, usuarioId, clienteId, cajaSesionId,
     estado, medioPago, origenPedido, conOferta ? '1' : '',
-    soloSinFacturar ? 'sf' : '', buscaAplicada,
+    soloSinFacturar ? 'sf' : '', offline, buscaAplicada,
   ].join('|');
 
   // El total llega en la respuesta, así que el paginado arranca sin saberlo y
@@ -332,6 +335,7 @@ export function ListadoVentasPanel({ tienda = false }) {
     origen: origenPedido,
     conOferta: conOferta ? 'true' : undefined,
     sinFacturar: soloSinFacturar ? 'true' : undefined,
+    offline: offline || undefined,
     q: buscaAplicada || undefined,
   };
 
@@ -367,12 +371,12 @@ export function ListadoVentasPanel({ tienda = false }) {
   const t = data?.totales;
 
   const hayFiltro = !!(usuarioId || clienteId || cajaSesionId || estado || medioPago
-    || origen !== origenInicial || conOferta || soloSinFacturar || buscaAplicada
+    || origen !== origenInicial || conOferta || soloSinFacturar || offline || buscaAplicada
     || (!sucursalFija && sucursalId) || rango !== rangoInicial);
 
   const limpiar = () => {
     setUsuarioId(''); setClienteId(''); setCajaSesionId(''); setEstado('');
-    setMedioPago(''); setOrigen(origenInicial); setConOferta(false); setSoloSinFacturar(false);
+    setMedioPago(''); setOrigen(origenInicial); setConOferta(false); setSoloSinFacturar(false); setOffline('');
     setBusca(''); setBuscaAplicada(''); setSucursalId('');
     aplicarRango(rangoInicial);
   };
@@ -398,7 +402,7 @@ export function ListadoVentasPanel({ tienda = false }) {
   const exportar = () => descargarCsv(
     `ventas-${desde || 'todo'}.csv`,
     ['Comprobante', 'Tipo', 'Fecha', 'Sucursal', 'Cajero', 'Cliente', 'Turno', 'Renglones',
-      'Unidades', 'Medios de pago', 'Descuento', 'De ofertas', 'Neto', 'IVA', 'Total', 'Estado', 'Origen', 'Entrega'],
+      'Unidades', 'Medios de pago', 'Descuento', 'De ofertas', 'Neto', 'IVA', 'Total', 'Estado', 'Origen', 'Entrega', 'Offline'],
     filas.map((v) => [
       nroComprobante(v), TIPOS_VENTA[v.tipo]?.label ?? v.tipo, fmtFechaHora(v.fecha),
       v.sucursalNombre, v.cajeroNombre, v.clienteNombre, v.cajaSesionId ? `#${v.cajaSesionId}` : '',
@@ -408,6 +412,7 @@ export function ListadoVentasPanel({ tienda = false }) {
       csvNum(v.total), ESTADOS_VENTA[v.estado]?.label ?? v.estado,
       v.tienda ? ORIGENES_PEDIDO[v.tienda].label : v.origen === 'pos' ? 'Mostrador' : 'Pedido',
       v.entrega ? `${esEnvio(v.entrega) ? 'Envío a domicilio · ' : ''}${ENTREGAS[v.entrega] ?? v.entrega}` : '',
+      v.sinInternet ? `${codigoDe(v.claveLocal)} · ${v.sinInternet}` : '',
     ]),
   );
 
@@ -667,7 +672,7 @@ export function ListadoVentasPanel({ tienda = false }) {
           onChange={(e) => { setHasta(e.target.value); setRango(''); }}
         />
         <input
-          type="search" placeholder="Nº de ticket o cliente…" value={busca}
+          type="search" placeholder="Nº de ticket, código o cliente…" value={busca}
           style={{ flex: '1 1 180px', minWidth: 160 }}
           onChange={(e) => setBusca(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') setBuscaAplicada(busca.trim()); }}
@@ -717,6 +722,13 @@ export function ListadoVentasPanel({ tienda = false }) {
             )}
           </>
         )}
+        {!tienda && (
+          <select className={s['select-inline']} value={offline} onChange={(e) => setOffline(e.target.value)} title="Las que se cobraron sin internet y se subieron después">
+            <option value="">Con y sin internet</option>
+            <option value="todas">Solo OFFLINE</option>
+            <option value="revisar">OFFLINE para revisar</option>
+          </select>
+        )}
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
           <input type="checkbox" checked={conOferta} onChange={(e) => setConOferta(e.target.checked)} />
           Con oferta
@@ -753,6 +765,7 @@ export function ListadoVentasPanel({ tienda = false }) {
                   ⚠ sin facturar
                 </div>
               )}
+              {v.sinInternet && <div><MarcaOffline venta={v} /></div>}
               {v.origen === 'presupuesto' && (
                 <div className={s.hint}>
                   {v.tienda ? `${ORIGENES_PEDIDO[v.tienda].icono} ${ORIGENES_PEDIDO[v.tienda].label}` : 'de un pedido'}
