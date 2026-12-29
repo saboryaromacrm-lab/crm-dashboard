@@ -12,8 +12,8 @@
      · puede cubrir en otro local (eso es el reemplazo)
      · los francos son el MISMO dato que la planilla de asistencia
      · no se puede pasar del cupo de francos del mes de su ficha
-     · al que cubre se le suman las horas como EXTRA (las del turno del
-       que falta, corregibles)
+     · el que cubre solo rota: NO suma horas extra, salvo que se tilde en
+       ese día (las del turno del que falta, corregibles)
      · vacaciones: un reemplazo para todo el período, cambiable por día
    ============================================================ */
 (function () {
@@ -257,7 +257,7 @@
       return `<tr class="rg-ex-${x.tipo === "feriado" ? "fer" : "hx"}"><td class="rg-ex-f">${fec}</td><td class="rg-ex-q">${que}</td><td>${det}</td><td class="r rg-ex-h">${hs}</td></tr>`;
     };
     const lista = [...porEmp.values()].sort((a, z) => a.nombre.localeCompare(z.nombre, "es"));
-    if (!lista.length) return h + `<div class="empty-state">Nadie tiene horas extra, reemplazos ni feriados trabajados en ${p.label.toLowerCase().startsWith("semana") ? "esta semana" : p.label}.</div>`;
+    if (!lista.length) return h + `<div class="empty-state">Nadie tiene horas extra ni feriados trabajados en ${p.label.toLowerCase().startsWith("semana") ? "esta semana" : p.label}.</div>`;
     h += `<div class="rg-ex-res">${lista.length} persona${lista.length === 1 ? "" : "s"} · ${totTxt(st.extras)}</div>`;
     for (const e of lista) {
       e.l.sort((a, z) => (a.fecha || "9") < (z.fecha || "9") ? -1 : (a.fecha || "9") > (z.fecha || "9") ? 1 : 0);
@@ -393,7 +393,7 @@
       <p class="hist-ayuda" style="margin:0 0 12px">${esc(localNombre(localDe(e.id, fi)))}${e.t1d ? ` · horario ${esc(e.t1d)}–${esc(e.t1h)}${e.franjas === 2 ? ` y ${esc(e.t2d)}–${esc(e.t2h)}` : ""}` : " · sin horario en la ficha"}</p>`;
     if (soloVer()) h += `<div class="banner-cerrado">👁 Tenés Registros solo para ver.</div>`;
     else if (bloqueado) h += `<div class="banner-cerrado">🔒 Ese mes está cerrado: no se puede cambiar.</div>`;
-    if (cubre.length) h += `<div class="rg-info">↪ Ese día <b>cubre a ${esc(cubre.map(r => `${(empById(r.ausenteId) || {}).nombre || "—"} (${fmtH(r.horas)} hs)`).join(", "))}</b>. Se le pagan como horas extra.</div>`;
+    if (cubre.length) h += `<div class="rg-info">↪ Ese día <b>cubre a ${esc(cubre.map(r => `${(empById(r.ausenteId) || {}).nombre || "—"} (${fmtH(r.horas)} hs${r.extra ? " extra" : ""})`).join(", "))}</b>.</div>`;
 
     if (vac) {
       h += `<div class="rg-info vac">🏖 <b>De vacaciones</b> del ${fmtDM(vac.desde)} al ${fmtDM(vac.hasta)}.</div>`;
@@ -477,7 +477,7 @@
         <select data-rgrep="${u}"${bloqueado ? " disabled" : ""}><option value="0">— Nadie (sin cubrir) —</option>
           ${g1 ? `<optgroup label="Del mismo local">${g1}</optgroup>` : ""}${g2 ? `<optgroup label="De otros locales">${g2}</optgroup>` : ""}</select>
         <label class="rg-hs">Horas <input type="text" inputmode="decimal" data-rghs="${u}" value="${hsDef ? fmtH(hsDef) : ""}" placeholder="${horasDe(e, u) ? "" : "ej. 8"}"${bloqueado ? " disabled" : ""}></label>
-        <label class="rg-chk"><input type="checkbox" data-rgextra="${u}"${!r || r.extra ? " checked" : ""}${bloqueado ? " disabled" : ""}> Sumárselas como horas extra</label>
+        <label class="rg-chk"><input type="checkbox" data-rgextra="${u}"${r && r.extra ? " checked" : ""}${bloqueado ? " disabled" : ""}> Sumárselas como horas extra</label>
         <input type="text" data-rgnota="${u}" maxlength="160" placeholder="nota (opcional)" value="${esc(r ? r.nota : "")}"${bloqueado ? " disabled" : ""}>
       </div>
       ${horasDe(e, u) ? "" : `<p class="adel-neg" style="font-size:12px;margin:4px 0 0">No tiene horario en la ficha: poné las horas a mano.</p>`}
@@ -708,7 +708,7 @@
     // Días que cambian de franco y tenían a alguien cubriendo: ese reemplazo se borra
     const conReemp = [...fm.orig.keys()].filter(fi => fm.sel.get(fi) !== fm.orig.get(fi)
       && (fm.d.reemplazos || []).some(r => r.ausenteId === e.id && r.fecha === fi && r.reemplazoId));
-    if (conReemp.length && !confirm(`Cambia el franco del ${conReemp.map(fmtDM).join(", ")}, que ${conReemp.length === 1 ? "tiene" : "tienen"} reemplazo cargado: ese reemplazo se borra (y las horas extra de quien cubría). ¿Seguir?`)) return;
+    if (conReemp.length && !confirm(`Cambia el franco del ${conReemp.map(fmtDM).join(", ")}, que ${conReemp.length === 1 ? "tiene" : "tienen"} reemplazo cargado: ese reemplazo se borra. ¿Seguir?`)) return;
     const francos = [];
     for (const [fi, v] of fm.sel) { if (v === 0) { for (let fr = 1; fr <= (e.franjas || 1); fr++) francos.push(`${fi}|${fr}`); } else francos.push(`${fi}|${v}`); }
     btn.disabled = true; btn.textContent = "Guardando…";
@@ -743,7 +743,7 @@
         <button type="button" class="btn-primary" id="rg_vguardar">Guardar vacaciones</button>
       </div>
       <div class="rg-vsaldo" id="rg_vsaldo"><span class="mut">Elegí el empleado para ver cuántos días le quedan.</span></div>
-      <p class="hist-ayuda" style="margin:8px 0 0">Días corridos. No se pueden cargar más días de los que <b>le corresponden</b> según su ficha en ese período; se pueden <b>partir</b> en dos (o cargar la otra parte más adelante) mientras la suma no se pase. El reemplazo cubre todos los días que trabaja (según sus días por semana) y se le suman esas horas como extra. Cada día se puede cambiar después, en 🌴 Francos.</p>
+      <p class="hist-ayuda" style="margin:8px 0 0">Días corridos. No se pueden cargar más días de los que <b>le corresponden</b> según su ficha en ese período; se pueden <b>partir</b> en dos (o cargar la otra parte más adelante) mientras la suma no se pase. El reemplazo cubre todos los días que trabaja (según sus días por semana) y solo rota: no le suma horas extra (si un día corresponde pagárselas, se tilda en ese día). Cada día se puede cambiar después, en 🌴 Francos.</p>
     </div>`;
     if (!lista) return h + `<div class="loader">Cargando…</div>`;
     const hoy = iso(HOY);
@@ -859,7 +859,7 @@
       }
       if (t.dataset.rgborrarv) {
         const v = (st.vacs || []).find(x => x.id === +t.dataset.rgborrarv);
-        if (!v || !confirm(`¿Borrar las vacaciones de ${v.nombre} del ${fmtDM(v.desde)} al ${fmtDM(v.hasta)}? También se borran sus reemplazos (y las horas extra de quien las cubría).`)) return;
+        if (!v || !confirm(`¿Borrar las vacaciones de ${v.nombre} del ${fmtDM(v.desde)} al ${fmtDM(v.hasta)}? También se borran sus reemplazos.`)) return;
         const r = await api("vac_borrar", { id: v.id });
         if (!r || !r.ok) { toast("NO se borró: " + msgErr(r), true); return; }
         await refrescar(); toast("Vacaciones borradas."); return;

@@ -1341,7 +1341,7 @@
         bloques += sugBloqueHTML(q, sugMap[sugKey(scope, emp.id, periodo, q.tipo)], valorHora, scope, emp.id);
       }
     }
-    if (dv.yaPorReemp > 0) bloques += `<div class="det-sug"><span>🔁 <b>${fmtHoras(dv.yaPorReemp)} hs</b> de más de la planilla son de días en que <b>cubrió a alguien</b>: ya se le pagan solas como extra (Registros), no se sugieren de nuevo.</span></div>`;
+    if (dv.yaPorReemp > 0) bloques += `<div class="det-sug"><span>🔁 <b>${fmtHoras(dv.yaPorReemp)} hs</b> de más de la planilla son de días en que <b>cubrió a alguien</b>: ya se le pagan como extra (se tildó en Registros), no se sugieren de nuevo.</span></div>`;
     if (!bloques) bloques = `<div class="det-sug ok"><span>Sin ausencias ni desvíos de horario en el período ✔</span></div>`;
     return `<tr class="det-row"><td colspan="${colspan}">${det.html}${bloques}</td></tr>`;
   }
@@ -9603,9 +9603,9 @@
         `Con el franco marcado, elegís <b>quién lo cubre</b>: arriba los del mismo local, abajo los de otros locales. Nadie que ese día tenga franco o vacaciones.`,
         `<b>🏖 Vacaciones</b>: cargás el período y quién las cubre <b>todo el período</b>. Cada día se puede cambiar a otra persona (o dejar sin cubrir) desde la grilla, y volver al del período.`,
       ])}
-      ${ejemplo(`Ana (9 a 17) tiene franco el lunes y la cubre Carla. Carla cobra ese mes <b>8 horas extra</b> solas, a su valor hora.<br>
-        En la Liq. mensual se ve debajo de sus Hs extra: <b>+8 hs reemplazos</b> (las que tipeás a mano siguen aparte).`)}
-      ${ojo(`Las horas del reemplazo son las del <b>turno del que falta</b>; se pueden corregir en ese reemplazo, o destildar "sumárselas como horas extra" si no corresponde.
+      ${ejemplo(`Ana (9 a 17) tiene franco el lunes y la cubre Carla. Es una rotación: Carla cobra <b>lo de siempre</b>.<br>
+        Si ese día sí corresponde pagárselo aparte, se tilda <b>«Sumárselas como horas extra»</b> en ese reemplazo: en la Liq. mensual se ve debajo de sus Hs extra: <b>+8 hs reemplazos</b> (las que tipeás a mano siguen aparte).`)}
+      ${ojo(`Las horas del reemplazo son las del <b>turno del que falta</b>; se pueden corregir en ese reemplazo. <b>No se suman solas</b> como horas extra.
         Si en la planilla también se cargaron horas de más ese día, no se sugieren de nuevo. Los días de <b>vacaciones</b> no cuentan como falta, y en la planilla
         aparecen con 🏖 y no se pueden marcar. Un mes <b>cerrado</b> no se puede cambiar.`)}`);
 
