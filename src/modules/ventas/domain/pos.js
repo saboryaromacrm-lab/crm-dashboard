@@ -333,9 +333,13 @@ export function totalesTicket(renglones, extras = []) {
  * `mayoristaAplicado` es lo único de esto que es del TICKET y no del puesto:
  * el cajero aceptó el aviso de precio mayorista (1/10/2026 — antes solo el
  * monto se sugería; ahora ninguna puerta se aplica sola).
+ *
+ * `sinMayorista`: lo aceptado es solo lo que se paga con cualquier medio (la
+ * ESPECIAL X3), no el mayorista. Null = se abrió sin el catálogo en memoria y
+ * todavía no se puede deducir.
  */
 export const ticketInicial = {
-  renglones: [], extras: [], uid: 1, mayoristaAplicado: false,
+  renglones: [], extras: [], uid: 1, mayoristaAplicado: false, sinMayorista: false,
   /** Oferta de ticket ("10% desde $30.000") que el cajero aceptó. Id o null. */
   ofertaTicket: null,
   /**
@@ -357,6 +361,38 @@ export const ticketInicial = {
     descuentos: [],
   },
 };
+
+/** La modalidad de la lista de un renglón es la mayorista (la que se paga solo con sus medios). */
+function esRenglonMayorista(r, catalogo) {
+  const may = catalogo?.mayorista?.modalidadId ?? null;
+  return may != null && (catalogo.listas ?? []).find((l) => l.listaId === r.listaId)?.modalidadId === may;
+}
+
+/**
+ * Al reabrir un ticket: ¿lo aceptado era solo la X3? No se guarda como bandera,
+ * se deduce de las listas que quedaron puestas (igual que `mayoristaAplicado`).
+ */
+function deducirSinMayorista(renglones, catalogo) {
+  if (!catalogo?.listas?.length) return null;
+  const aceptados = renglones.filter((r) => ORIGENES_ACEPTADOS.has(r.listaOrigen));
+  return aceptados.length > 0 && !aceptados.some((r) => esRenglonMayorista(r, catalogo));
+}
+
+/**
+ * CÓMO QUEDARÍA SIN EL MAYORISTA, para decírselo al cliente que quiere pagar con
+ * tarjeta ANTES de tocar nada: el total y qué listas especiales conserva.
+ */
+export function ticketSinMayorista(estado) {
+  const t = ticketReducer(estado, { tipo: 'mayorista', aplicar: 'x3', soltarManual: true });
+  return { total: totalesTicket(t.renglones, t.extras).total, listas: listasEspeciales(t) };
+}
+
+/** Nombres de las listas que entraron por el aviso (sin repetir). */
+export function listasEspeciales(estado) {
+  const nombre = new Map((estado.ctx.catalogo?.listas ?? []).map((l) => [l.listaId, l.nombre || l.etiqueta]));
+  return [...new Set(estado.renglones.filter((r) => ORIGENES_ACEPTADOS.has(r.listaOrigen))
+    .map((r) => nombre.get(r.listaId) || r.lista).filter(Boolean))];
+}
 
 /**
  * Reasigna la lista de cada renglón que NO fue elegido a mano.
@@ -449,6 +485,7 @@ function recalcularPrecios(estado) {
     cliente,
     renglones: estado.renglones,
     aplicado: estado.mayoristaAplicado,
+    sinMayorista: estado.sinMayorista,
     precios,
   });
   let cambio = false;
@@ -593,7 +630,8 @@ export function ticketReducer(estado, accion) {
         const stock = porKey.get(r.key)?.stock;
         return stock == null || stock === r.stock ? r : { ...r, stock };
       });
-      return recalcular({ ...estado, renglones, ctx: accion.ctx });
+      const sinMayorista = estado.sinMayorista ?? deducirSinMayorista(renglones, accion.ctx.catalogo);
+      return recalcular({ ...estado, renglones, sinMayorista, ctx: accion.ctx });
     }
 
     case 'agregar': {
@@ -761,17 +799,23 @@ export function ticketReducer(estado, accion) {
      * Quitar es "volver a minorista" de verdad: también suelta los renglones
      * fijados a mano en una lista mayorista (la caja escaneada), que si no
      * seguirían exigiendo efectivo o transferencia en el cobro.
+     *
+     * `aplicar: 'x3'` acepta SOLO lo que no es mayorista (30/12/2026). Con
+     * `soltarManual` es «sacar el mayorista»: lo fijado a mano también vuelve, y
+     * la X3 que le corresponda al cliente se conserva.
      */
     case 'mayorista': {
-      if (accion.aplicar) return recalcular({ ...estado, mayoristaAplicado: true });
-      const modalidadDe = new Map((estado.ctx.catalogo?.listas ?? []).map((l) => [l.listaId, l.modalidadId]));
-      const may = estado.ctx.catalogo?.mayorista?.modalidadId ?? null;
-      return recalcular({
+      const soltar = !accion.aplicar || accion.soltarManual;
+      const e = recalcular({
         ...estado,
-        mayoristaAplicado: false,
-        renglones: estado.renglones.map((r) => (r.listaManual && may != null && modalidadDe.get(r.listaId) === may
-          ? { ...r, listaManual: false } : r)),
+        mayoristaAplicado: !!accion.aplicar,
+        sinMayorista: accion.aplicar === 'x3',
+        renglones: soltar
+          ? estado.renglones.map((r) => (r.listaManual && esRenglonMayorista(r, estado.ctx.catalogo) ? { ...r, listaManual: false } : r))
+          : estado.renglones,
       });
+      // Sin nada que conservar, es un ticket de góndola común.
+      return e.sinMayorista && !listasEspeciales(e).length ? { ...e, mayoristaAplicado: false, sinMayorista: false } : e;
     }
 
     /**
@@ -824,7 +868,7 @@ export function ticketReducer(estado, accion) {
     case 'quitar':
       return recalcular({ ...estado, renglones: estado.renglones.filter((r) => r.uid !== accion.uid) });
     case 'limpiar':
-      return { ...estado, renglones: [], extras: [], mayoristaAplicado: false, ofertaTicket: null, ofertasQuitadas: [], descuentos: [] };
+      return { ...estado, renglones: [], extras: [], mayoristaAplicado: false, sinMayorista: false, ofertaTicket: null, ofertasQuitadas: [], descuentos: [] };
 
     /* ---- Cargos que no son mercadería (envío, packaging) ---- */
     case 'extraAgregar':
@@ -869,6 +913,7 @@ export function ticketReducer(estado, accion) {
         ...estado,
         renglones: accion.renglones, extras: accion.extras, uid: accion.uid,
         mayoristaAplicado: aceptado,
+        sinMayorista: deducirSinMayorista(accion.renglones, estado.ctx.catalogo),
         ofertaTicket: conOfertaTicket?.ofertaId ?? null,
         /* No viaja en el borrador: al reabrir vuelve la oferta y el cobro vuelve a pedir su medio. */
         ofertasQuitadas: [],

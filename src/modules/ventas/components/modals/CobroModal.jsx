@@ -922,7 +922,9 @@ export function CobroModal({
           )}
           {onVolverMinorista && condicionPago === 'contado' && (
             <div style={{ marginTop: 4 }}>
-              <Btn small onClick={onVolverMinorista}>Paga todo con otro medio: volver a precio minorista</Btn>
+              <Btn small onClick={onVolverMinorista}>
+                Paga todo con otro medio: sacar el mayorista{mayorista.sinMayorista?.listas.length ? ` y dejar ${mayorista.sinMayorista.listas.join(' y ')}` : ''}
+              </Btn>
             </div>
           )}
         </div>

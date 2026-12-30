@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparDescuentos, buscarEnCatalogo, descuentosDisponibles, descuentosParaApi, bultoAbajo, bultoArriba, bultoDeFila, calcularRenglon, cambioDeDescuento, descuentosConMedio, mediosDeDescuento, mediosPermitidos, desgloseBulto,
-  empujonMayorista, esPaquete, porBulto, textoBulto, totalesTicket,
+  empujonMayorista, esPaquete, listasEspeciales, porBulto, textoBulto, ticketSinMayorista, totalesTicket,
   unidadesDeLista, ticketDesdeBorrador, ticketReducer, ticketInicial, ofertasConMedio, faltaPorMedios,
 } from './pos.js';
+import { restriccionMayorista, sugerenciaMayorista, contextoResolucion } from './listas.js';
 import { valeElDia } from './ofertas.js';
 
 test('cantidad: lo que se vende por unidad va entero; el granel suelto admite decimales', () => {
@@ -559,4 +560,92 @@ test('aplicar la X3: el que tiene una promo de mostrador mejor se queda en el mo
   assert.equal(de(1).listaId, 9, 'A no tiene promo: pasa a la X3');
   assert.equal(de(2).listaId, 1, 'C paga 2700 con su promo y 2850 en la X3: se queda');
   assert.equal(de(2).ofertaDescuento, 300);
+});
+
+/*
+ * LA X3 NO ARRASTRA AL MAYORISTA (30/12/2026, reclamo de un cajero): con el ticket
+ * arriba del monto, «Aplicar X3» pasaba TODO a mayorista y el cliente que quería
+ * pagar con tarjeta no podía. P1 está en la X3; P2 solo tiene mayorista.
+ */
+const catalogoX3 = {
+  listas: [
+    { listaId: 3, modalidadId: 1, esBase: true, nombre: 'Minorista', etiqueta: 'Minorista 1' },
+    { listaId: 1, modalidadId: 2, esBase: false, nombre: 'Lista 1', etiqueta: 'Mayorista 1', modalidad: 'Mayorista' },
+    { listaId: 24, modalidadId: 1, esBase: false, nombre: 'ESPECIAL X3', etiqueta: 'Minorista 4', combinaMarca: true },
+  ],
+  reglasMarca: [],
+  mayorista: { modalidadId: 2, modalidad: 'Mayorista', mediosPago: ['efectivo', 'transferencia'], porBulto: true },
+  montoMayorista: { monto: 60000, modalidadId: 2, modalidad: 'Mayorista', mediosPago: ['efectivo', 'transferencia'] },
+};
+const preciosX3 = new Map([
+  ['p1', [{ listaId: 3, precio: 1000, precioFinal: 1210 }, { listaId: 1, precio: 800, precioFinal: 968 }, { listaId: 24, precio: 900, precioFinal: 1089, unidadesMinimas: 3 }]],
+  ['p2', [{ listaId: 3, precio: 10000, precioFinal: 12100 }, { listaId: 1, precio: 8000, precioFinal: 9680 }]],
+]);
+const ticketX3 = (deP2) => {
+  const item = (id, precio) => ({ key: `p${id}`, productoId: id, nombre: `P${id}`, marcaId: id, marca: `M${id}`, iva: 21, precio, stock: 500 });
+  let e = { ...ticketInicial, ctx: { ...ticketInicial.ctx, catalogo: catalogoX3, precios: preciosX3 } };
+  e = ticketReducer(e, { tipo: 'agregar', item: item(1, 1000), cantidad: 3 });
+  return ticketReducer(e, { tipo: 'agregar', item: item(2, 10000), cantidad: deP2 });
+};
+const listasDe = (e) => e.renglones.map((r) => r.listaId);
+const aplicarX3 = (e) => ticketReducer(e, { tipo: 'mayorista', aplicar: 'x3' });
+
+test('aplicar la X3 con el ticket arriba del monto: solo la X3, y se paga con cualquier medio', () => {
+  const e = aplicarX3(ticketX3(6));
+  assert.deepEqual(listasDe(e), [24, 3], 'P1 a la X3; P2 sigue minorista');
+  assert.equal(restriccionMayorista(e.renglones, catalogoX3), null, 'sin parte mayorista: tarjeta permitida');
+  assert.equal(totalesTicket(e.renglones).total, 3 * 1089 + 6 * 12100);
+
+  const ctx = contextoResolucion({ catalogo: catalogoX3, renglones: e.renglones, aplicado: e.mayoristaAplicado, sinMayorista: e.sinMayorista, precios: preciosX3 });
+  const sug = sugerenciaMayorista(e.renglones, (k) => preciosX3.get(k), ctx);
+  assert.equal(sug.modalidad, 'Mayorista', 'el mayorista se sigue ofreciendo aparte');
+  assert.equal(sug.ahorro, 3 * (1089 - 968) + 6 * (12100 - 9680));
+
+  assert.deepEqual(listasDe(ticketReducer(e, { tipo: 'mayorista', aplicar: true })), [1, 1], 'y si paga en efectivo, se aplica');
+});
+
+test('con la X3 aplicada, pasar el monto no convierte el ticket en mayorista', () => {
+  let e = aplicarX3(ticketX3(1));
+  assert.deepEqual(listasDe(e), [24, 3]);
+  e = ticketReducer(e, { tipo: 'cantidad', uid: e.renglones[1].uid, valor: 10 });
+  assert.deepEqual(listasDe(e), [24, 3], 'llegó a $124.000 y sigue igual');
+  e = ticketReducer(e, { tipo: 'cantidad', uid: e.renglones[0].uid, valor: 2 });
+  assert.deepEqual(listasDe(e), [3, 3], 'con 2 pierde la X3');
+});
+
+test('paga con otro medio: sale el mayorista (también el puesto a mano) y se queda la X3', () => {
+  let e = ticketReducer(ticketX3(6), { tipo: 'mayorista', aplicar: true });
+  assert.deepEqual(listasDe(e), [1, 1]);
+  e = ticketReducer(e, { tipo: 'lista', uid: e.renglones[1].uid, lista: { listaId: 1, etiqueta: 'Mayorista 1' }, precio: 8000 });
+  const antes = JSON.stringify(e.renglones);
+  assert.deepEqual(ticketSinMayorista(e), { total: 3 * 1089 + 6 * 12100, listas: ['ESPECIAL X3'] });
+  assert.equal(JSON.stringify(e.renglones), antes, 'anunciarlo no toca el ticket');
+  e = ticketReducer(e, { tipo: 'mayorista', aplicar: 'x3', soltarManual: true });
+  assert.deepEqual(listasDe(e), [24, 3]);
+
+  /* Sin nada en la X3, vuelve a ser un ticket de góndola común. */
+  let s = ticketReducer(ticketX3(6), { tipo: 'cantidad', uid: 1, valor: 1 });
+  s = ticketReducer(s, { tipo: 'mayorista', aplicar: true });
+  s = ticketReducer(s, { tipo: 'mayorista', aplicar: 'x3', soltarManual: true });
+  assert.deepEqual([listasDe(s), s.mayoristaAplicado, s.sinMayorista], [[3, 3], false, false]);
+});
+
+test('aplicar la X3 no le saca el mayorista a lo que se puso a mano', () => {
+  let e = ticketX3(1);
+  e = ticketReducer(e, { tipo: 'lista', uid: e.renglones[1].uid, lista: { listaId: 1, etiqueta: 'Mayorista 1' }, precio: 8000 });
+  assert.deepEqual(listasDe(aplicarX3(e)), [24, 1]);
+});
+
+test('al reabrir el ticket se acuerda de si era solo la X3 o el mayorista, aunque el catálogo llegue después', () => {
+  const x3 = aplicarX3(ticketX3(6));
+  const may = ticketReducer(ticketX3(6), { tipo: 'mayorista', aplicar: true });
+  const ctx = x3.ctx;
+  for (const [guardado, listas] of [[x3, [24, 3]], [may, [1, 1]]]) {
+    const cargar = { tipo: 'cargar', renglones: guardado.renglones, extras: [], uid: 9 };
+    const conCatalogo = ticketReducer({ ...ticketInicial, ctx }, cargar);
+    assert.deepEqual(listasDe(conCatalogo), listas);
+    const despues = ticketReducer(ticketReducer(ticketInicial, cargar), { tipo: 'contexto', ctx });
+    assert.deepEqual(listasDe(despues), listas);
+  }
+  assert.deepEqual(listasEspeciales(x3), ['ESPECIAL X3']);
 });

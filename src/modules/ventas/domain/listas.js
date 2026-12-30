@@ -27,6 +27,11 @@
  * medios que diga la configuración (`restriccionMayorista`), y eso lo vuelve a
  * validar el servidor.
  *
+ * LA X3 NO ARRASTRA AL MAYORISTA (30/12/2026): el cajero también puede aceptar
+ * SOLO lo que no es mayorista (`sinMayorista`), que se paga con cualquier medio.
+ * Antes «Aplicar X3» abría todas las puertas: con el ticket arriba del monto,
+ * todo pasaba a mayorista y no se podía cobrar con tarjeta.
+ *
  * Entre las puertas abiertas gana la lista de `orden` menor. Una lista MÁS CARA
  * que el mostrador nunca califica: no sería un beneficio. Sin ninguna, queda el
  * PISO (la lista base).
@@ -141,9 +146,10 @@ export function totalPiso(renglones, precios, porLista) {
  * producto) y sin cerrar sobre nada.
  *
  * `precios` (key → formato de venta) hace falta para el monto; `aplicado` es la
- * decisión del cajero de aceptar el aviso.
+ * decisión del cajero de aceptar el aviso; `sinMayorista`, que aceptó solo lo
+ * que no es mayorista (la ESPECIAL X3).
  */
-export function contextoResolucion({ catalogo, cliente, renglones, aplicado = false, precios = null }) {
+export function contextoResolucion({ catalogo, cliente, renglones, aplicado = false, sinMayorista = false, precios = null }) {
   const listas = catalogo?.listas ?? [];
   const porLista = new Map(listas.map((l) => [l.listaId, l]));
   const agregados = agregadosTicket(renglones);
@@ -168,6 +174,7 @@ export function contextoResolucion({ catalogo, cliente, renglones, aplicado = fa
     montoCumplido: monto?.modalidadId && umbral > 0 && total + 1e-9 >= umbral ? monto.modalidadId : null,
     totalPiso: total,
     aplicado: !!aplicado,
+    sinMayorista: !!sinMayorista,
     /** Sobre qué listas corre cada oferta (vacío = todas): pasarse al mayorista pierde la que no corre ahí. */
     listasDeOferta: new Map((catalogo?.ofertas ?? []).map((o) => [o.id, String(o.listas ?? '')])),
   };
@@ -200,6 +207,7 @@ export function calificacion(renglon, precios, ctx) {
     const esMayorista = lista.modalidadId === ctx.modalidadMayorista;
     const primeraMayorista = esMayorista && !vioMayorista;
     if (esMayorista) vioMayorista = true;
+    if (esMayorista && ctx.sinMayorista) continue;
     // Más cara que el mostrador no es un beneficio: no se ofrece.
     if (Number(p.precio) > Number(piso.precio) + 1e-6) continue;
     const con = (origen, detalle) => ({ lista, precio: p.precio, origen, detalle });
@@ -248,15 +256,17 @@ export function resolverRenglon(renglon, precios, ctx) {
 
 /**
  * EL AVISO: qué renglones calificarían para otra lista y cuánto ahorra el
- * cliente. Null si ya se aceptó o si no hay nada que ofrecer. Los renglones
- * fijados a mano no se ofrecen: la decisión de una persona manda.
+ * cliente. Null si ya se aceptó o si no hay nada que ofrecer. Con solo la X3
+ * aceptada, el mayorista se sigue ofreciendo. Los renglones fijados a mano no se
+ * ofrecen: la decisión de una persona manda.
  */
 export function sugerenciaMayorista(renglones, preciosDe, ctx) {
-  if (ctx.aplicado) return null;
+  if (ctx.aplicado && !ctx.sinMayorista) return null;
+  const conTodo = { ...ctx, sinMayorista: false };
   const items = [];
   for (const r of renglones) {
     if (r.listaManual) continue;
-    const c = calificacion(r, preciosDe(r.key), ctx);
+    const c = calificacion(r, preciosDe(r.key), conTodo);
     if (!c || c.lista.listaId === r.listaId) continue;
     /* Contra lo que paga HOY (14/12/2026): si su promo no corre en esa lista (la
      * de cantidad es solo de mostrador), pasarse la pierde; se ofrece solo si
@@ -298,7 +308,7 @@ export function faltantesMayorista(renglones, preciosDe, ctx, max = 3) {
     if (vistos.has(r.productoId)) continue;
     vistos.add(r.productoId);
     const precios = preciosDe(r.key) ?? [];
-    if (calificacion(r, precios, ctx)) continue;
+    if (calificacion(r, precios, { ...ctx, sinMayorista: false })) continue;
     const may = precios.find((p) => ctx.porLista.get(p.listaId)?.modalidadId === ctx.modalidadMayorista);
     if (!may) continue;
     const bulto = (Number(may.unidades) || 1) > 1 ? Number(may.unidades)

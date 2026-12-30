@@ -6,7 +6,7 @@ import { errorMsg, ventasApi } from '../services/ventas.api.js';
 import { CONDICIONES_IVA, CONDICIONES_PAGO, MEDIOS_PAGO, ORIGEN_LISTA, TIPOS_VENTA, nroComprobante } from '../domain/constants.js';
 import { usePermissions } from '@core/permissions/PermissionContext.jsx';
 import {
-  buscarEnCatalogo, calcularRenglon, descuentosDisponibles, descuentosParaApi,
+  buscarEnCatalogo, calcularRenglon, descuentosDisponibles, descuentosParaApi, listasEspeciales, ticketSinMayorista,
   extrasParaApi, itemsParaApi, parseEtiquetaBalanza,
   agruparDescuentos, cambioDeDescuento, descuentosConMedio, mediosDeDescuento, ofertasConMedio, problemasDelTicket, r2, ticketDesdeBorrador, ticketInicial, ticketReducer,
   bultoAbajo, bultoArriba, bultoDeFila, cantidadInicial, desgloseBulto, empujonMayorista, esPaquete, textoBulto,
@@ -1210,8 +1210,8 @@ export function PosPanel() {
    */
   const ctxMayorista = useMemo(() => contextoResolucion({
     catalogo: catalogoRaw, cliente: clienteActual, renglones: ticket.renglones,
-    aplicado: ticket.mayoristaAplicado, precios: idxPrecios,
-  }), [catalogoRaw, clienteActual, ticket.renglones, ticket.mayoristaAplicado, idxPrecios]);
+    aplicado: ticket.mayoristaAplicado, sinMayorista: ticket.sinMayorista, precios: idxPrecios,
+  }), [catalogoRaw, clienteActual, ticket.renglones, ticket.mayoristaAplicado, ticket.sinMayorista, idxPrecios]);
 
   /** Abre la consulta de mínimos por marca con lo que ya lleva el ticket de cada una. */
   const verMinimosMarca = useCallback(() => {
@@ -1248,6 +1248,8 @@ export function PosPanel() {
     () => restriccionMayorista(ticket.renglones, catalogoRaw),
     [ticket.renglones, catalogoRaw],
   );
+  /** Y si paga con tarjeta o QR: el total sin el mayorista, conservando la X3 (30/12/2026). */
+  const sinMayorista = useMemo(() => (restriccion ? ticketSinMayorista(ticket) : null), [restriccion, ticket]);
 
   /**
    * El EMPUJÓN: cuánto le falta para el mayorista, mientras todavía se puede
@@ -1293,11 +1295,15 @@ export function PosPanel() {
     [catalogoRaw, ticket.renglones, ticket.ofertasQuitadas, sucursalId],
   );
 
-  /** Aplica (o quita) el precio mayorista. El motor reasigna los renglones. */
+  /** Aplica (o quita) el precio especial: true = todo, 'x3' = solo lo que no es mayorista. El motor reasigna los renglones. */
   const aplicarMayorista = useCallback((aplicar) => {
     dispatch({ tipo: 'mayorista', aplicar });
     toast(aplicar ? 'Precio especial aplicado a los renglones que cumplen.' : 'Volvió al precio de góndola.', 'ok');
   }, [toast]);
+  /** El cliente paga con otro medio: sale el mayorista y la X3 que le corresponda se queda. */
+  const sacarMayorista = useCallback(() => {
+    dispatch({ tipo: 'mayorista', aplicar: 'x3', soltarManual: true });
+  }, []);
 
   /*
    * EL RENGLÓN QUE DEJA DE CUMPLIR VUELVE SOLO A MINORISTA, Y SE AVISA: si
@@ -1305,18 +1311,19 @@ export function PosPanel() {
    * precio. Se compara contra el render anterior DEL MISMO ticket (los uid
    * se repiten entre tickets).
    */
-  const enMayoristaRef = useRef({ ventaId: null, uids: new Map() });
+  const enMayoristaRef = useRef({ ventaId: null, uids: new Map(), sinMayorista: false });
   useEffect(() => {
     const antes = enMayoristaRef.current;
     const ahora = new Map(ticket.renglones.filter((r) => ORIGENES_PUERTA.has(r.listaOrigen)).map((r) => [r.uid, r.nombre]));
-    if (antes.ventaId === activaId && ticket.mayoristaAplicado) {
+    /* Si el cajero acaba de sacar el mayorista, no es que «dejaron de cumplir». */
+    if (antes.ventaId === activaId && ticket.mayoristaAplicado && antes.sinMayorista === ticket.sinMayorista) {
       const volvieron = ticket.renglones.filter((r) => antes.uids.has(r.uid) && !ahora.has(r.uid) && r.listaOrigen === 'base');
       if (volvieron.length) {
         toast(`${volvieron.map((r) => r.nombre).join(', ')}: volvió a precio minorista, ya no cumple la condición.`, 'ok');
       }
     }
-    enMayoristaRef.current = { ventaId: activaId, uids: ahora };
-  }, [ticket.renglones, ticket.mayoristaAplicado, activaId, toast]);
+    enMayoristaRef.current = { ventaId: activaId, uids: ahora, sinMayorista: ticket.sinMayorista };
+  }, [ticket.renglones, ticket.mayoristaAplicado, ticket.sinMayorista, activaId, toast]);
 
   /* Lo de más de un presupuesto pasó a otro renglón a precio de hoy (6/11/2026): se avisa una vez por cada partición. */
   const avisoCotizadoRef = useRef(0);
@@ -1738,7 +1745,7 @@ export function PosPanel() {
         /* Precio mayorista en el ticket: solo sus medios (1/10/2026). Si el
          * cliente paga con otro, vuelve a minorista y se cobra de nuevo con
          * el total nuevo a la vista. */
-        mayorista: restriccion,
+        mayorista: restriccion && { ...restriccion, sinMayorista },
         /* El cambio (0236): la nota de crédito que paga este ticket. */
         cambio: cambioDelTicket,
         /* Y el cambio del MISMO cliente que no se eligió (21/12/2026, caso RECALDE /
@@ -1776,8 +1783,8 @@ export function PosPanel() {
         },
         onVolverMinorista: () => {
           closeModal();
-          dispatch({ tipo: 'mayorista', aplicar: false });
-          toast('Volvió a precio minorista. Revisá el total nuevo y cobrá otra vez (F2).', 'ok');
+          sacarMayorista();
+          toast(`Se sacó el mayorista${sinMayorista?.listas.length ? ` y quedó ${sinMayorista.listas.join(' y ')}` : ''}. Revisá el total nuevo y cobrá otra vez (F2).`, 'ok');
         },
         onCobrado: (venta, vuelto) => {
           closeModal();
@@ -1808,7 +1815,7 @@ export function PosPanel() {
         },
       });
     });
-  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, conMedio, ofertasMedio, cambioDesc, cambioDelTicket, cambios, getCliente, can]);
+  }, [puedeCobrar, problemas, activaId, cajaVencida, ticket, clienteActual, totales, caja, config.arcaHabilitado, sucursales, sucursalId, guardarAhora, openModal, closeModal, trasCobrar, toast, restriccion, sinMayorista, sacarMayorista, conMedio, ofertasMedio, cambioDesc, cambioDelTicket, cambios, getCliente, can]);
   useEffect(() => {
     if (!reabrirCobro.current) return;
     reabrirCobro.current = false;
@@ -2037,7 +2044,7 @@ export function PosPanel() {
                       {' '}Paga <strong>{money(a.pagaConX3)}</strong> por las {a.minimo} en vez de <s>{money(a.pagaSinX3)}</s>: ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>).</>
                   )}
                   {a.estado === 'listo' && (
-                    <>Cada una a <strong className={p.avisoX3Precio}>{money(a.precioX3)}</strong> en vez de <s>{money(a.gondola)}</s>: el cliente ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>).</>
+                    <>Cada una a <strong className={p.avisoX3Precio}>{money(a.precioX3)}</strong> en vez de <s>{money(a.gondola)}</s>: el cliente ahorra <strong>{money(a.ahorro)}</strong> (<strong>{a.porcentaje}%</strong>). Se paga con cualquier medio.</>
                   )}
                 </div>
                 <div className={p.avisoX3Pie}>
@@ -2045,7 +2052,7 @@ export function PosPanel() {
                     {a.nombres.slice(0, 3).join(' · ')}{a.nombres.length > 3 ? ` y ${a.nombres.length - 3} más` : ''} — lleva {num(a.llevadas)}
                   </span>
                   {a.estado === 'listo'
-                    ? <Btn variant="btn-primary" small onClick={() => aplicarMayorista(true)}>Aplicar X3</Btn>
+                    ? <Btn variant="btn-primary" small onClick={() => aplicarMayorista('x3')}>Aplicar X3</Btn>
                     : <Btn variant="btn-ghost" small onClick={() => yaOfreciX3(a)}>Ya lo ofrecí</Btn>}
                 </div>
               </div>
@@ -2241,7 +2248,7 @@ export function PosPanel() {
                   </div>
                 )}
                 <div style={{ marginTop: 8 }}>
-                  <Btn variant="btn-primary" small onClick={() => aplicarMayorista(true)}>
+                  <Btn variant="btn-primary" small onClick={() => aplicarMayorista(sugerencia.conMediosMayorista ? true : 'x3')}>
                     Aplicar {sugerencia.modalidad} a esos renglones
                   </Btn>
                 </div>
@@ -2252,9 +2259,19 @@ export function PosPanel() {
               <div className={cx(s.callout, s.info)} style={{ margin: 0 }}>
                 {restriccion
                   ? <>Precio <strong>{restriccion.modalidad}</strong> en {restriccion.articulos} artículo{restriccion.articulos === 1 ? '' : 's'} (<strong>{money(restriccion.monto)}</strong>): esa parte se cobra con <strong>{mediosMayorista}</strong>; el resto, con cualquier medio. También se puede pasar a cuenta corriente.</>
-                  : <>Precio <strong>especial</strong> aceptado (mayorista o por cantidad): los renglones que cumplan pasan solos.</>}
+                  : ticket.sinMayorista
+                    ? <>Precio <strong>{listasEspeciales(ticket).join(' y ') || 'por cantidad'}</strong> aplicado: se paga con <strong>cualquier medio</strong>. Los renglones que lleguen a la cantidad pasan solos.</>
+                    : <>Precio <strong>especial</strong> aceptado (mayorista o por cantidad): los renglones que cumplan pasan solos.</>}
+                {sinMayorista && (
+                  <div style={{ marginTop: 6 }}>
+                    Si paga con tarjeta o QR: <strong>{money(sinMayorista.total)}</strong>
+                    {sinMayorista.listas.length ? <> (queda <strong>{sinMayorista.listas.join(' y ')}</strong>)</> : ' a precio minorista'}.
+                  </div>
+                )}
                 <div style={{ marginTop: 8 }}>
-                  <Btn small onClick={() => aplicarMayorista(false)}>Volver a minorista</Btn>
+                  {sinMayorista
+                    ? <Btn small onClick={() => { sacarMayorista(); toast('Se sacó el precio mayorista: se puede cobrar con cualquier medio.', 'ok'); }}>Paga con otro medio</Btn>
+                    : <Btn small onClick={() => aplicarMayorista(false)}>Volver a precio de góndola</Btn>}
                 </div>
               </div>
             )}
